@@ -45,6 +45,17 @@ Flujo: presupuesto → aprobación → recibo de pago → remito de entrega.
 
 ## Cómo trabajar en este repo (para Claude) — velocidad de iteración
 
+**Equipo de agentes (regla del usuario, 2026-11-29 — SIEMPRE, en cada tarea y cada sesión nueva):**
+- **Opus (la sesión principal) orquesta**: entiende el pedido, decide, arma el plan, reparte, revisa lo que vuelve,
+  verifica, hace commit/push/deploy y le reporta al usuario. No escribe el código grueso ni barre el proyecto él mismo.
+- **`Explore` (Haiku, `~/.claude/agents/explore.md`) lee**: toda exploración del código o de la base local (dónde está
+  algo, cómo funciona, mapa de lugares a tocar) va a `Explore`. Solo lectura.
+- **`coder` (Sonnet, `~/.claude/agents/coder.md`) escribe**: la implementación (backend, frontend, migraciones, tests) va a
+  `coder` con un plan concreto (qué, dónde, criterio de aceptación). No commitea ni deploya.
+- Flujo: `Explore` → plan de Opus → `coder` → Opus revisa el diff y verifica (tests, screenshots) → commit → test.
+  Tareas independientes se lanzan en paralelo. Un cambio trivial (una línea, un texto) lo puede hacer Opus directo.
+- Los agentes viven en `~/.claude/agents/` (no en `.claude/` del repo) porque la sesión arranca en `/home/sistemas`.
+
 El usuario prioriza bajar los tiempos y **no quiere preguntas de confirmación al cierre**
 ("¿deployo?"): terminar el ciclo — código → verificación → commit → push → **deploy a test**
 → verificación post-deploy → rebuild del `:3000` local — y reportar. **PROD NUNCA se deploya
