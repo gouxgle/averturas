@@ -127,4 +127,19 @@ describe.skipIf(!process.env.DATABASE_URL)('reserva de stock por pago', () => {
     expect(await reservaDe(a)).toBe(0);
     expect(await reservaDe(b)).toBe(1);
   });
+  it('un remito vinculado a un ítem a medida del mismo producto no descuenta la reserva del estándar', async () => {
+    const o = (await db.query(
+      `INSERT INTO operaciones (tipo, cliente_id, estado, fecha_validez) VALUES ('estandar',$1,'aprobado',CURRENT_DATE) RETURNING id`, [cli])).rows[0].id as string;
+    await db.query(`INSERT INTO operacion_items (operacion_id, descripcion, cantidad, precio_unitario, tipo_item, producto_id)
+      VALUES ($1,'Estandar',1,1000,'estandar',$2)`, [o, prod]);
+    const med = (await db.query(`INSERT INTO operacion_items (operacion_id, descripcion, cantidad, precio_unitario, tipo_item, producto_id)
+      VALUES ($1,'A medida',1,1000,'a_medida',$2) RETURNING id`, [o, prod])).rows[0].id;
+    await db.query(`DELETE FROM stock_movimientos WHERE producto_id = $1 AND tipo='reserva'`, [prod]);
+    await recibo(o);
+    expect((await sync(o)).reservado).toBe(1);
+    const rm = (await db.query(`INSERT INTO remitos (numero, cliente_id, operacion_id, estado) VALUES ('R-TEST-RES-MEDIDA',$1,$2,'emitido') RETURNING id`, [cli, o])).rows[0].id;
+    await db.query(`INSERT INTO remito_items (remito_id, descripcion, cantidad, producto_id, operacion_item_id) VALUES ($1,'A medida',1,$2,$3)`, [rm, prod, med]);
+    expect((await sync(o)).reservado).toBe(1);
+    expect(await reservaDe(o)).toBe(1);
+  });
 });

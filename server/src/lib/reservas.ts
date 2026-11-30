@@ -36,6 +36,24 @@ export async function liberarReservas(
   return rows.length;
 }
 
+/**
+ * Bloquea de una vez (ORDER BY id) la unión de productos de todas las operaciones dadas (ítems y
+ * movimientos de reserva), para evitar deadlocks cuando una transacción toca más de una operación.
+ * SELECT aparte, ANTES del cálculo: así dos transacciones concurrentes se serializan y la segunda lee
+ * la disponibilidad ya actualizada (con FOR UPDATE dentro del mismo SELECT, EvalPlanQual re-evaluaría
+ * solo la fila bloqueada y no las funciones/subconsultas).
+ */
+export async function bloquearProductosDeOperaciones(q: Queryable, operacionIds: string[]): Promise<void> {
+  if (!operacionIds.length) return;
+  await q.query(`
+    SELECT id FROM catalogo_productos WHERE id IN (
+      SELECT producto_id FROM operacion_items WHERE operacion_id = ANY($1::uuid[]) AND producto_id IS NOT NULL
+      UNION
+      SELECT producto_id FROM stock_movimientos WHERE operacion_id = ANY($1::uuid[]) AND tipo = 'reserva'
+    ) ORDER BY id FOR UPDATE
+  `, [operacionIds]);
+}
+
 const DESC_TAREA = 'Reserva de stock';
 
 export interface ReservaResultado { reservado: number; sin_stock: { producto_id: string; nombre: string; faltan: number }[] }
@@ -61,24 +79,20 @@ export async function sincronizarReserva(
   // Lo ya entregado sale solo del cálculo (remitos emitidos/entregados), así una entrega parcial no suelta el resto.
   const vigente = op.pagado && !['cancelado', 'rechazado'].includes(op.estado);
 
-  // Bloquea los productos involucrados en un SELECT aparte, ANTES del cálculo: así dos transacciones
-  // concurrentes se serializan y la segunda lee la disponibilidad ya actualizada (con FOR UPDATE dentro del
-  // mismo SELECT, EvalPlanQual re-evaluaría solo la fila bloqueada y no las funciones/subconsultas).
-  await q.query(`
-    SELECT id FROM catalogo_productos WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE
-  `, [(await q.query(`
-    SELECT producto_id FROM operacion_items WHERE operacion_id = $1 AND producto_id IS NOT NULL
-    UNION
-    SELECT producto_id FROM stock_movimientos WHERE operacion_id = $1 AND tipo = 'reserva'
-  `, [operacionId])).rows.map((r: { producto_id: string }) => r.producto_id)]);
+  // Bloqueo previo de productos (ver bloquearProductosDeOperaciones).
+  await bloquearProductosDeOperaciones(q, [operacionId]);
 
-  // Lo entregado se cuenta POR PRODUCTO (remitos de la operación), con o sin vínculo al renglón del presupuesto.
+  // Lo entregado se cuenta POR PRODUCTO: renglones vinculados a un ítem estándar de la operación o cargados a mano (sin vínculo);
+  // los vinculados a ítems no estándar (a medida, etc.) no cuentan.
   const { rows } = await q.query(`
     WITH pendiente AS (
       SELECT oi.producto_id,
         GREATEST(0, SUM(oi.cantidad) - COALESCE((
           SELECT SUM(ri.cantidad) FROM remito_items ri JOIN remitos rm ON rm.id = ri.remito_id
-          WHERE rm.operacion_id = $1 AND ri.producto_id = oi.producto_id AND rm.estado IN ('emitido', 'entregado')), 0))::int AS falta
+          WHERE rm.operacion_id = $1 AND ri.producto_id = oi.producto_id AND rm.estado IN ('emitido', 'entregado')
+            AND (ri.operacion_item_id IS NULL OR EXISTS (
+              SELECT 1 FROM operacion_items x WHERE x.id = ri.operacion_item_id AND x.operacion_id = $1
+                AND x.producto_id = oi.producto_id AND COALESCE(x.tipo_item, 'estandar') = 'estandar'))), 0))::int AS falta
       FROM operacion_items oi
       WHERE oi.operacion_id = $1 AND oi.producto_id IS NOT NULL AND COALESCE(oi.tipo_item, 'estandar') = 'estandar'
       GROUP BY oi.producto_id

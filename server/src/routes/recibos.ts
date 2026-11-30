@@ -14,7 +14,7 @@ import { siguienteNumero } from '../lib/numeracion.js';
 import { tomarBonificacionEnRecibo, BonificacionError } from '../lib/bonificacion.js';
 import { facturadoDe } from '../lib/fiscal/origenes.js';
 import { asentarSaldoFavor, saldoFavorDe, montoEnSaldoFavor } from '../lib/saldoFavor.js';
-import { sincronizarReserva, type ReservaResultado } from '../lib/reservas.js';
+import { sincronizarReserva, bloquearProductosDeOperaciones, type ReservaResultado } from '../lib/reservas.js';
 
 const recibos = new Hono();
 
@@ -734,6 +734,7 @@ recibos.put('/:id', async (c) => {
     // Mover el recibo de presupuesto cambia qué operaciones están señadas: ajustar la reserva de ambas.
     if (cambiaOperacion) {
       const userId = c.get('user')?.id ?? null;
+      await bloquearProductosDeOperaciones(client, [existing.operacion_id, opNueva].filter(Boolean) as string[]);
       if (existing.operacion_id) await sincronizarReserva(client, existing.operacion_id, rec.numero, userId);
       if (opNueva) await sincronizarReserva(client, opNueva, rec.numero, userId);
     }
