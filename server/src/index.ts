@@ -120,7 +120,11 @@ api.use('*', bodyLimit({
 // 60 req/min por IP en rutas públicas (ver presupuesto, aprobar online)
 api.use('/pub/*',  rateLimit(60,  60_000, 'pub'));
 // 10 intentos/min por IP en login (anti brute-force)
-api.use('/auth/*', rateLimit(10,  60_000, 'auth'));
+// Límite estricto solo para los intentos de login (además del de auth.ts por IP y por email).
+// /auth/me se llama en cada carga de página y varios usuarios del local comparten IP: 10/min los dejaba afuera.
+api.use('/auth/login', rateLimit(10, 60_000, 'auth-login'));
+api.use('/auth/login/*', rateLimit(10, 60_000, 'auth-login'));
+api.use('/auth/*', rateLimit(120, 60_000, 'auth'));
 api.route('/pub',  pubRoutes);
 api.route('/auth', authRoutes);
 
