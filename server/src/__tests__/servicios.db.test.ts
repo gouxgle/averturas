@@ -77,6 +77,20 @@ describe.skipIf(!process.env.DATABASE_URL)('servicios técnicos', () => {
     await db.query(`DELETE FROM usuarios WHERE id = $1`, [ids.usr]);
   });
 
+  it('rechaza un presupuesto o remito de otro cliente aunque no venga el renglón de remito', async () => {
+    const otro = (await db.query(`INSERT INTO clientes (tipo_persona, nombre, apellido) VALUES ('fisica','Otro','ZzServicioAjeno') RETURNING id`)).rows[0].id;
+    try {
+      const base = { cliente_id: otro, tipo: 'garantia', problema: 'No cierra', fecha_reclamo: '2026-10-27' };
+      const r1 = await req('POST', '/servicios-tecnicos', { ...base, operacion_id: ids.op });
+      expect(r1.status).toBe(422);
+      expect(r1.json.error).toMatch(/no es de este cliente/);
+      expect((await req('POST', '/servicios-tecnicos', { ...base, remito_id: ids.rem })).status).toBe(422);
+    } finally {
+      await db.query(`DELETE FROM servicios_tecnicos WHERE cliente_id = $1`, [otro]);
+      await db.query(`DELETE FROM clientes WHERE id = $1`, [otro]);
+    }
+  });
+
   it('desde post venta: precarga, programa, va a la agenda, se reprograma y se completa', async () => {
     const prep = await req('GET', `/servicios-tecnicos/preparar?postventa_id=${ids.pv}`);
     expect(prep.status).toBe(200);

@@ -91,4 +91,40 @@ describe.skipIf(!process.env.DATABASE_URL)('reserva de stock por pago', () => {
     expect(await reservaDe(op2)).toBe(0);
     expect((await db.query(`SELECT count(*)::int c FROM tareas WHERE operacion_id=$1 AND NOT completada AND descripcion LIKE 'Reserva de stock de %'`, [op2])).rows[0].c).toBe(0);
   });
+
+  it('un remito con renglón cargado a mano (sin operacion_item_id) del mismo producto descuenta la reserva', async () => {
+    const opM = (await db.query(
+      `INSERT INTO operaciones (tipo, cliente_id, estado, fecha_validez) VALUES ('estandar',$1,'aprobado',CURRENT_DATE) RETURNING id`, [cli])).rows[0].id as string;
+    await db.query(`INSERT INTO operacion_items (operacion_id, descripcion, cantidad, precio_unitario, tipo_item, producto_id)
+      VALUES ($1,'Ventana',2,1000,'estandar',$2)`, [opM, prod]);
+    await recibo(opM);
+    // op1 conserva 1 reservada: libero primero para que alcance el stock (físico 2).
+    await db.query(`DELETE FROM stock_movimientos WHERE operacion_id = $1 AND tipo='reserva'`, [op1]);
+    expect((await sync(opM)).reservado).toBe(2);
+    const rm = (await db.query(`INSERT INTO remitos (numero, cliente_id, operacion_id, estado) VALUES ('R-TEST-RES-MANUAL',$1,$2,'emitido') RETURNING id`, [cli, opM])).rows[0].id;
+    await db.query(`INSERT INTO remito_items (remito_id, descripcion, cantidad, producto_id) VALUES ($1,'Ventana a mano',1,$2)`, [rm, prod]);
+    expect((await sync(opM)).reservado).toBe(1);
+    expect(await reservaDe(opM)).toBe(1);
+  });
+
+  it('mover un recibo de una operación a otra (PUT /recibos/:id) libera la anterior y reserva la nueva', async () => {
+    const mk = async () => {
+      const o = (await db.query(
+        `INSERT INTO operaciones (tipo, cliente_id, estado, fecha_validez) VALUES ('estandar',$1,'aprobado',CURRENT_DATE) RETURNING id`, [cli])).rows[0].id as string;
+      await db.query(`INSERT INTO operacion_items (operacion_id, descripcion, cantidad, precio_unitario, tipo_item, producto_id)
+        VALUES ($1,'Ventana',1,1000,'estandar',$2)`, [o, prod]);
+      return o;
+    };
+    const a = await mk(), b = await mk();
+    // Dejo stock libre: se anulan las reservas de las demás operaciones del cliente.
+    await db.query(`DELETE FROM stock_movimientos WHERE producto_id = $1 AND tipo='reserva'`, [prod]);
+    const rec = await recibo(a);
+    expect((await sync(a)).reservado).toBe(1);
+    expect(await reservaDe(b)).toBe(0);
+    const res = await send('PUT', `/recibos/${rec}`, { cliente_id: cli, operacion_id: b, forma_pago: 'Contado', monto_total: 1000,
+      fecha: '2026-11-01', items: [], monto_descuento: 0, monto_lista: 1000, descuento_pct: 0 });
+    expect(res.status).toBe(200);
+    expect(await reservaDe(a)).toBe(0);
+    expect(await reservaDe(b)).toBe(1);
+  });
 });

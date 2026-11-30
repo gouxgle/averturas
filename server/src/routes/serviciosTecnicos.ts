@@ -258,6 +258,17 @@ async function datosProducto(b: z.infer<typeof ServicioSchema>) {
     remitoId = ri.remito_id; operacionId = ri.operacion_id ?? operacionId;
     operacionItemId = ri.operacion_item_id; productoId = ri.producto_id; descripcion = descripcion || ri.descripcion;
   }
+  else {
+    // Sin renglón de remito: el presupuesto y el remito sueltos también tienen que ser de este cliente.
+    if (operacionId) {
+      const { rows: [o] } = await db.query(`SELECT cliente_id FROM operaciones WHERE id = $1`, [operacionId]);
+      if (!o || o.cliente_id !== b.cliente_id) return { error: 'El presupuesto o remito no es de este cliente' } as const;
+    }
+    if (remitoId) {
+      const { rows: [r] } = await db.query(`SELECT cliente_id FROM remitos WHERE id = $1`, [remitoId]);
+      if (!r || r.cliente_id !== b.cliente_id) return { error: 'El presupuesto o remito no es de este cliente' } as const;
+    }
+  }
   return { operacionId, remitoId, operacionItemId, productoId, descripcion } as const;
 }
 

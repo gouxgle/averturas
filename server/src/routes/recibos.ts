@@ -731,6 +731,13 @@ recibos.put('/:id', async (c) => {
 
     await guardarPagos(client, id, pagosUpd);
 
+    // Mover el recibo de presupuesto cambia qué operaciones están señadas: ajustar la reserva de ambas.
+    if (cambiaOperacion) {
+      const userId = c.get('user')?.id ?? null;
+      if (existing.operacion_id) await sincronizarReserva(client, existing.operacion_id, rec.numero, userId);
+      if (opNueva) await sincronizarReserva(client, opNueva, rec.numero, userId);
+    }
+
     await client.query('COMMIT');
     if (opNueva) await cerrarCompromisosSiSaldado(opNueva);
     const totalNuevo = Number(rec.monto_total);

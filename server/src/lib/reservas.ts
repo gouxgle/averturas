@@ -61,12 +61,24 @@ export async function sincronizarReserva(
   // Lo ya entregado sale solo del cálculo (remitos emitidos/entregados), así una entrega parcial no suelta el resto.
   const vigente = op.pagado && !['cancelado', 'rechazado'].includes(op.estado);
 
+  // Bloquea los productos involucrados en un SELECT aparte, ANTES del cálculo: así dos transacciones
+  // concurrentes se serializan y la segunda lee la disponibilidad ya actualizada (con FOR UPDATE dentro del
+  // mismo SELECT, EvalPlanQual re-evaluaría solo la fila bloqueada y no las funciones/subconsultas).
+  await q.query(`
+    SELECT id FROM catalogo_productos WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE
+  `, [(await q.query(`
+    SELECT producto_id FROM operacion_items WHERE operacion_id = $1 AND producto_id IS NOT NULL
+    UNION
+    SELECT producto_id FROM stock_movimientos WHERE operacion_id = $1 AND tipo = 'reserva'
+  `, [operacionId])).rows.map((r: { producto_id: string }) => r.producto_id)]);
+
+  // Lo entregado se cuenta POR PRODUCTO (remitos de la operación), con o sin vínculo al renglón del presupuesto.
   const { rows } = await q.query(`
     WITH pendiente AS (
       SELECT oi.producto_id,
-        SUM(GREATEST(0, oi.cantidad - COALESCE((
+        GREATEST(0, SUM(oi.cantidad) - COALESCE((
           SELECT SUM(ri.cantidad) FROM remito_items ri JOIN remitos rm ON rm.id = ri.remito_id
-          WHERE ri.operacion_item_id = oi.id AND rm.estado IN ('emitido', 'entregado')), 0)))::int AS falta
+          WHERE rm.operacion_id = $1 AND ri.producto_id = oi.producto_id AND rm.estado IN ('emitido', 'entregado')), 0))::int AS falta
       FROM operacion_items oi
       WHERE oi.operacion_id = $1 AND oi.producto_id IS NOT NULL AND COALESCE(oi.tipo_item, 'estandar') = 'estandar'
       GROUP BY oi.producto_id
