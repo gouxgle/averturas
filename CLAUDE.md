@@ -34,6 +34,13 @@ Flujo: presupuesto → aprobación → recibo de pago → remito de entrega.
 | Test | `https://test.cesarbritez.com.ar` — mismo VPS que prod (`179.43.120.103:5912`) | Desde 2026-10-29. Compose propio en `/opt/docker/aberturas-test` (contenedor `aberturas-test-app`, `127.0.0.1:3001`, `mem_limit 512m`, `.env` ahí). Base **`aberturas_test`** dentro del `aberturas-db` de prod, rol `aberturas_test` (sin acceso a la base `postgres`). WhatsApp por el `evolution_api` de prod, **mismo número: lo que se prueba le llega al cliente**. El test viejo (`aberturas.solucionesgps.com.ar`) está apagado desde 2026-10-30 (`docker compose stop app db` en `/etc/docker/averturas`, datos intactos; nginx en `/etc/docker/nginx/aberturas.conf.apagado-20261030`) |
 | Prod | `https://aberturas.cesarbritez.com.ar` — `179.43.120.103:5912` | Repo en `/opt/docker/cesarbritez/aberturas`; **el compose real es `/opt/docker/cesarbritez/docker-compose.yml`, fuera del repo** — toda env var nueva para `aberturas-app`/`aberturas-db` va ahí a mano |
 
+- **Seguridad del VPS (2026-11-29)**: SSH **solo con clave** y solo por el **5912** (puerto 22 cerrado; drop-in
+  `/etc/ssh/sshd_config.d/01-endurecido.conf`; los accesos de DonWeb — claves, CA `80-step.conf` y `00-0-trusted-ca.conf` — están
+  quitados/desactivados, copias en `/root/ssh-backup-*` y `authorized_keys.bak_donweb_*`). Emergencia: consola web del panel de DonWeb.
+  **Firewall** nft propio (`/etc/nftables.d/firewall.nft`, servicio `firewall-vps`, tabla `inet firewall_vps`, no toca Docker): entra
+  solo 80/443/5912 + loopback + redes Docker. Un puerto nuevo hacia afuera hay que abrirlo ahí. Postfix solo en loopback.
+  nginx: `X-Forwarded-For $remote_addr` (reemplaza, no agrega: la IP del rate limit no se falsea), HSTS en prod y test, y
+  **test pide usuario y clave** (`/etc/nginx/.htpasswd-test`; credencial del usuario en `~/.config/aberturas-test-acceso.txt` de la PC).
 - Reverse proxy: nginx del sistema del VPS de prod, `systemctl reload nginx`. Test =
   `/etc/nginx/sites-enabled/test-aberturas.conf` (60M, certbot); prod = `aberturas.conf`.
   Ambos con `client_max_body_size` ≥ 20M. Un "Error al subir imagen" genérico tras una subida
