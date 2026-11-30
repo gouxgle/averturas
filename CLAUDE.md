@@ -171,8 +171,8 @@ Changelog obligatorio para cambios visibles: `cd server && npm run changelog:add
   "Seguridad de mi cuenta" (QR + 8 códigos de recuperación de un uso); un admin lo quita con `POST /usuarios/:id/2fa/reset`. Sin 2FA
   el login responde igual que siempre. **Nunca hacerlo obligatorio sin avisar**: deja usuarios afuera.
 - **Roles en escrituras** (`middleware/roles.ts`, tabla declarativa, montado tras `authMiddleware`): GET siempre; `consulta` solo
-  lectura (salvo notificaciones, `POST /agenda/recordar`, `POST /comentarios`); `vendedor` todo menos empresa, configuración, usuarios,
-  backups, DELETE de productos/clientes/proveedores/tablas de catálogo, importar clientes y `POST /stock/ajustar`; admin todo. Un
+  lectura (salvo `POST /agenda/recordar` y `POST /comentarios`; marcar notificaciones le responde OK sin cambiar los flags globales); `vendedor` todo menos empresa, configuración, usuarios,
+  backups, DELETE de productos/clientes/proveedores/localidades/transportistas/tablas de catálogo, importar clientes y `POST /stock/ajustar`; admin todo. Un
   endpoint nuevo solo-admin se agrega a esa tabla. `bodyLimit` 60 MB en `/api`.
 - **PDF server-side**: todo valor va por `esc()`; Chromium sin JavaScript y sin red (solo `data:`/`file:`). Links públicos sin DNI ni
   email del cliente (`sinDatosPersonales()` en `pub.ts`; el snapshot y su hash no se tocan). PDF de OC con nombre `numero-uuid.pdf`.

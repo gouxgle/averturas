@@ -21,8 +21,6 @@ const ESCRIBIR = ['POST', 'PUT', 'PATCH', 'DELETE'];
 
 /** Lo único que puede escribir un usuario de solo consulta. */
 export const CONSULTA_PERMITIDO: Regla[] = [
-  // Marcar notificaciones como vistas / leídas (PATCH /vista, /marcar-leidas)
-  { metodos: ESCRIBIR, path: '/notificaciones/**' },
   // "Leído" / "Recordar en X": recordatorio propio por usuario (tarea_recordatorios)
   { metodos: ['POST'], path: '/agenda/recordar' },
   // Buzón de comentarios / sugerencias
@@ -45,7 +43,15 @@ export const SOLO_ADMIN: Regla[] = [
     .map((t): Regla => ({ metodos: ['DELETE'], path: `/catalogo/${t}/*` })),
   { metodos: ['POST'],                  path: '/clientes/importar' },
   { metodos: ['POST'],                  path: '/stock/ajustar' },
+  // Datos de configuración sin chequeo propio: dar de alta/editar se permite (trabajo diario), borrar no.
+  { metodos: ['DELETE'],                path: '/localidades/*' },
+  { metodos: ['DELETE'],                path: '/transportistas/*' },
 ];
+
+/** Notificaciones: sus flags de "leída" son globales (las ven todos). Un usuario de consulta no los cambia
+ *  (no puede "leer" por un admin una aprobación o un reclamo), pero la respuesta es OK sin cambios para que
+ *  su campanita y sus avisos no muestren errores (AvisosEmergentes ya recuerda en memoria lo que cerró). */
+const NOTIFICACIONES = '/notificaciones/**';
 
 function coincide(r: Regla, metodo: string, path: string): boolean {
   if (!r.metodos.includes(metodo)) return false;
@@ -76,6 +82,7 @@ export const rolesMiddleware = createMiddleware(async (c, next) => {
   }
 
   // consulta (y cualquier rol desconocido)
+  if (coincide({ metodos: ESCRIBIR, path: NOTIFICACIONES }, metodo, path)) return c.json({ ok: true, sin_cambios: true });
   if (CONSULTA_PERMITIDO.some(r => coincide(r, metodo, path))) return next();
   return c.json({ error: 'Tu usuario es de solo consulta' }, 403);
 });
