@@ -10,6 +10,10 @@ const RED  = '#e31e24';
 const fmt = (n: number) =>
   `$ ${Number(n).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+/** Escapa un valor de la base o del usuario antes de interpolarlo en el HTML del PDF. */
+const esc = (s: unknown) => String(s ?? '')
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
 // Maneja tanto strings ISO como objetos Date devueltos por pg para columnas DATE
 const fmtFecha = (iso: string | Date | unknown) => {
   try {
@@ -59,6 +63,15 @@ async function renderEnPestana(html: string): Promise<Buffer> {
   const browser = await getBrowser();
   const page = await browser.newPage();
   try {
+    // El HTML lleva datos de la base/usuario: sin JavaScript y sin red (solo data:/file:/about:),
+    // así un HTML inyectado no puede ejecutar nada ni pedirle cosas a servicios internos.
+    await page.setJavaScriptEnabled(false);
+    await page.setRequestInterception(true);
+    page.on('request', req => {
+      const u = req.url();
+      if (u.startsWith('data:') || u.startsWith('file:') || u.startsWith('about:')) void req.continue().catch(() => {});
+      else void req.abort().catch(() => {});
+    });
     await page.setContent(html, { waitUntil: 'domcontentloaded' });
     const pdfBuffer = await page.pdf({
       format: 'A4',
@@ -190,7 +203,7 @@ function buildHTML(recibo: ReciboPDF, empresa: EmpresaPDF): string {
     <div style="margin-bottom:20px;padding:10px 12px;border:1px solid #e5e7eb;border-radius:6px;background:#f9fafb;">
       <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:#888;margin-bottom:4px;">Detalle de proforma</div>
       <div style="font-size:13px;color:#333;">
-        <strong>${proformaNumero}</strong>${recibo.proforma_revision ? ` &mdash; Rev. ${recibo.proforma_revision}` : ''}
+        <strong>${esc(proformaNumero)}</strong>${recibo.proforma_revision ? ` &mdash; Rev. ${esc(recibo.proforma_revision)}` : ''}
       </div>
       <div style="font-size:10.5px;color:#888;margin-top:4px;">
         El detalle de productos y servicios esta en la proforma &mdash; este recibo certifica el pago, no lo repite.
@@ -209,7 +222,7 @@ function buildHTML(recibo: ReciboPDF, empresa: EmpresaPDF): string {
       ${pagosLista.map(p => `
         <tr>
           <td style="font-size:11.5px;color:#333;padding:1px 0;text-align:left;">
-            ${PAGO_LABEL[p.forma_pago] ?? p.forma_pago}${p.referencia ? `<span style="color:#777;"> &middot; Ref: ${p.referencia}</span>` : ''}
+            ${esc(PAGO_LABEL[p.forma_pago] ?? p.forma_pago)}${p.referencia ? `<span style="color:#777;"> &middot; Ref: ${esc(p.referencia)}</span>` : ''}
           </td>
           <td style="font-size:12px;color:${NAVY};font-weight:700;font-family:monospace;padding:1px 0 1px 14px;text-align:right;white-space:nowrap;">
             ${fmt(Number(p.monto))}
@@ -225,8 +238,8 @@ function buildHTML(recibo: ReciboPDF, empresa: EmpresaPDF): string {
     </table>
   ` : `
     <div style="color:#888;font-size:10px;text-transform:uppercase;letter-spacing:1px;">Forma de pago</div>
-    <div style="color:${NAVY};font-size:14px;font-weight:700;margin-top:2px;">${PAGO_LABEL[recibo.forma_pago] ?? recibo.forma_pago}</div>
-    ${recibo.referencia_pago ? `<div style="color:#555;font-size:11px;margin-top:2px;">Ref: ${recibo.referencia_pago}</div>` : ''}
+    <div style="color:${NAVY};font-size:14px;font-weight:700;margin-top:2px;">${esc(PAGO_LABEL[recibo.forma_pago] ?? recibo.forma_pago)}</div>
+    ${recibo.referencia_pago ? `<div style="color:#555;font-size:11px;margin-top:2px;">Ref: ${esc(recibo.referencia_pago)}</div>` : ''}
   `;
 
   // Detalle del relevamiento que se esta cobrando (sin acentos, igual que el resto del PDF server-side)
@@ -235,9 +248,9 @@ function buildHTML(recibo: ReciboPDF, empresa: EmpresaPDF): string {
     <div style="border:1px solid #d9d9d9;border-radius:6px;background:#fafafa;padding:10px 12px;margin-bottom:14px;">
       <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:#888;margin-bottom:4px;">Visita de Relevamiento de Datos</div>
       <div style="font-size:12px;color:#333;">
-        <strong>${vt.numero}</strong>${vt.fecha_visita ? ` &middot; Fecha prevista: ${fmtFecha(vt.fecha_visita)}` : ''}
+        <strong>${esc(vt.numero)}</strong>${vt.fecha_visita ? ` &middot; Fecha prevista: ${fmtFecha(vt.fecha_visita)}` : ''}
       </div>
-      ${cl.direccion ? `<div style="font-size:11px;color:#666;margin-top:2px;">Domicilio: ${[cl.direccion, cl.localidad].filter(Boolean).join(', ')}</div>` : ''}
+      ${cl.direccion ? `<div style="font-size:11px;color:#666;margin-top:2px;">Domicilio: ${esc([cl.direccion, cl.localidad].filter(Boolean).join(', '))}</div>` : ''}
       <div style="font-size:10px;color:#888;margin-top:4px;">
         Este importe se acredita al presupuesto que se genere a partir de este relevamiento.
       </div>
@@ -255,7 +268,7 @@ function buildHTML(recibo: ReciboPDF, empresa: EmpresaPDF): string {
     : `Bonificacion ${descuentoPct % 1 === 0 ? descuentoPct.toFixed(0) : descuentoPct.toFixed(1)}% aplicada`;
   const desgloseBonifHTML = bonifPres > 0 ? `
       <div style="display:flex;justify-content:space-between;font-size:11px;color:#6d28d9;margin-bottom:3px;">
-        <span>Bonificacion acordada en presupuesto${proformaNumero ? ` ${proformaNumero}` : ''}${rotuloPres ? ` (${rotuloPres}${opB?.bonificacion_motivo ? ` &mdash; ${opB.bonificacion_motivo}` : ''})` : ''}</span>
+        <span>Bonificacion acordada en presupuesto${proformaNumero ? ` ${esc(proformaNumero)}` : ''}${rotuloPres ? ` (${esc(rotuloPres)}${opB?.bonificacion_motivo ? ` &mdash; ${esc(opB.bonificacion_motivo)}` : ''})` : ''}</span>
         <span>-${fmt(bonifPres)}</span>
       </div>
       ${bonifPago > 0.009 ? `<div style="display:flex;justify-content:space-between;font-size:11px;color:#6d28d9;margin-bottom:3px;">
@@ -325,9 +338,9 @@ function buildHTML(recibo: ReciboPDF, empresa: EmpresaPDF): string {
   }
 
   const contactParts = [
-    empresa.cuit ? `CUIT: ${empresa.cuit}` : null,
-    empresa.telefono ? `Tel: ${empresa.telefono}` : null,
-    empresa.email,
+    empresa.cuit ? `CUIT: ${esc(empresa.cuit)}` : null,
+    empresa.telefono ? `Tel: ${esc(empresa.telefono)}` : null,
+    empresa.email ? esc(empresa.email) : null,
   ].filter(Boolean).join(' &nbsp;|&nbsp; ');
 
   return `<!DOCTYPE html>
@@ -350,17 +363,17 @@ function buildHTML(recibo: ReciboPDF, empresa: EmpresaPDF): string {
       <div style="font-size:10.5px;color:#555;">
         ${contactParts}
       </div>
-      ${empresa.direccion ? `<div style="font-size:10.5px;color:#555;margin-top:2px;">${empresa.direccion}</div>` : ''}
+      ${empresa.direccion ? `<div style="font-size:10.5px;color:#555;margin-top:2px;">${esc(empresa.direccion)}</div>` : ''}
     </div>
     <div style="width:1px;background:#d1d5db;align-self:stretch;margin:4px 0;"></div>
     <div style="text-align:right;min-width:170px;">
       <div style="color:${RED};font-size:40px;font-weight:900;letter-spacing:3px;line-height:1;text-transform:uppercase;font-family:Georgia,serif;">Recibo</div>
-      <div style="color:${NAVY};font-weight:800;font-size:16px;margin-top:8px;">${recibo.numero}</div>
+      <div style="color:${NAVY};font-weight:800;font-size:16px;margin-top:8px;">${esc(recibo.numero)}</div>
       <div style="font-size:11px;color:#555;margin-top:10px;">
         <strong style="color:${NAVY};">Fecha:</strong> ${fmtFecha(recibo.fecha)}
       </div>
-      ${recibo.operacion ? `<div style="font-size:11px;color:#555;margin-top:4px;">Ref. proforma: <strong style="color:${NAVY};">${proformaNumero}${recibo.proforma_revision ? ` (Rev. ${recibo.proforma_revision})` : ''}</strong></div>` : ''}
-      ${recibo.remito    ? `<div style="font-size:11px;color:#555;margin-top:4px;">Ref. remito: <strong style="color:${NAVY};">${recibo.remito.numero}</strong></div>` : ''}
+      ${recibo.operacion ? `<div style="font-size:11px;color:#555;margin-top:4px;">Ref. proforma: <strong style="color:${NAVY};">${esc(proformaNumero)}${recibo.proforma_revision ? ` (Rev. ${esc(recibo.proforma_revision)})` : ''}</strong></div>` : ''}
+      ${recibo.remito    ? `<div style="font-size:11px;color:#555;margin-top:4px;">Ref. remito: <strong style="color:${NAVY};">${esc(recibo.remito.numero)}</strong></div>` : ''}
     </div>
   </div>
 
@@ -372,17 +385,17 @@ function buildHTML(recibo: ReciboPDF, empresa: EmpresaPDF): string {
   <div style="background:#f8f9fa;border-radius:8px;padding:8px 12px;margin-bottom:14px;border-left:4px solid ${NAVY};">
     <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:#888;margin-bottom:4px;">Recibimos de</div>
     <div style="display:flex;align-items:baseline;gap:16px;">
-      <span style="font-size:15px;font-weight:700;color:#1a1a1a;">${clienteNombre}</span>
-      ${cl.documento_nro ? `<span style="font-size:11px;color:#555;">${cl.tipo_persona === 'juridica' ? 'CUIT' : 'DNI'}: ${cl.documento_nro}</span>` : ''}
+      <span style="font-size:15px;font-weight:700;color:#1a1a1a;">${esc(clienteNombre)}</span>
+      ${cl.documento_nro ? `<span style="font-size:11px;color:#555;">${cl.tipo_persona === 'juridica' ? 'CUIT' : 'DNI'}: ${esc(cl.documento_nro)}</span>` : ''}
     </div>
     ${(cl.telefono || cl.email) ? `
       <div style="display:flex;gap:18px;font-size:11px;color:#555;margin-top:2px;">
-        ${cl.telefono ? `<span>Tel: ${cl.telefono}</span>` : ''}
-        ${cl.email    ? `<span>${cl.email}</span>` : ''}
+        ${cl.telefono ? `<span>Tel: ${esc(cl.telefono)}</span>` : ''}
+        ${cl.email    ? `<span>${esc(cl.email)}</span>` : ''}
       </div>
     ` : ''}
     ${(cl.direccion || cl.localidad) ? `
-      <div style="font-size:11px;color:#555;margin-top:1px;">${[cl.direccion, cl.localidad].filter(Boolean).join(', ')}</div>
+      <div style="font-size:11px;color:#555;margin-top:1px;">${esc([cl.direccion, cl.localidad].filter(Boolean).join(', '))}</div>
     ` : ''}
   </div>
 
@@ -401,7 +414,7 @@ function buildHTML(recibo: ReciboPDF, empresa: EmpresaPDF): string {
   ${recibo.concepto ? `
     <div style="margin-bottom:12px;">
       <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:#888;margin-bottom:3px;">Concepto</div>
-      <div style="font-size:12px;color:#333;">${recibo.concepto}</div>
+      <div style="font-size:12px;color:#333;">${esc(recibo.concepto)}</div>
     </div>
   ` : ''}
 
@@ -421,7 +434,7 @@ function buildHTML(recibo: ReciboPDF, empresa: EmpresaPDF): string {
   ${recibo.notas ? `
     <div style="border:1px solid #ddd;border-radius:6px;padding:8px 12px;margin-bottom:16px;">
       <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:#888;margin-bottom:3px;">Notas</div>
-      <div style="font-size:12px;color:#444;">${recibo.notas}</div>
+      <div style="font-size:12px;color:#444;">${esc(recibo.notas)}</div>
     </div>
   ` : ''}
 
@@ -430,7 +443,7 @@ function buildHTML(recibo: ReciboPDF, empresa: EmpresaPDF): string {
     <div style="text-align:center;">
       <div style="height:42px;display:flex;align-items:flex-end;justify-content:center;">${firmaTag}</div>
       <div style="border-top:1px solid #999;padding-top:10px;font-size:11px;color:#555;">
-        Firma &mdash; ${empresa.nombre}${recibo.created_by_nombre ? ` (${recibo.created_by_nombre})` : ''}
+        Firma &mdash; ${esc(empresa.nombre)}${recibo.created_by_nombre ? ` (${esc(recibo.created_by_nombre)})` : ''}
       </div>
     </div>
     <div style="text-align:center;">
@@ -443,9 +456,9 @@ function buildHTML(recibo: ReciboPDF, empresa: EmpresaPDF): string {
 
   <!-- Footer navy -->
   <div style="margin-top:auto;background:${NAVY};padding:10px 24px;display:flex;justify-content:center;flex-wrap:wrap;gap:0 28px;font-size:10px;color:#bfdbfe;">
-    ${empresa.telefono  ? `<span>&#128222; ${empresa.telefono}</span>` : ''}
-    ${empresa.email     ? `<span>&#9993; ${empresa.email}</span>` : ''}
-    ${empresa.direccion ? `<span>&#128205; ${empresa.direccion}</span>` : ''}
+    ${empresa.telefono  ? `<span>&#128222; ${esc(empresa.telefono)}</span>` : ''}
+    ${empresa.email     ? `<span>&#9993; ${esc(empresa.email)}</span>` : ''}
+    ${empresa.direccion ? `<span>&#128205; ${esc(empresa.direccion)}</span>` : ''}
   </div>
 
 </div>
@@ -518,8 +531,8 @@ function buildEstadoCuentaHTML(data: EstadoCuentaPDF, empresa: EmpresaPDF): stri
           ${data.movimientos.map((m, i) => `
             <tr style="background:${i % 2 === 0 ? 'white' : '#f8f9fa'};">
               <td style="padding:6px 8px;font-size:11px;color:#555;border-bottom:1px solid #eee;">${fmtFecha(m.fecha)}</td>
-              <td style="padding:6px 8px;font-size:11px;font-weight:600;color:${m.tipo === 'abono' ? '#059669' : '#1a1a1a'};border-bottom:1px solid #eee;">${m.numero}</td>
-              <td style="padding:6px 8px;font-size:11px;color:#555;border-bottom:1px solid #eee;">${m.concepto}</td>
+              <td style="padding:6px 8px;font-size:11px;font-weight:600;color:${m.tipo === 'abono' ? '#059669' : '#1a1a1a'};border-bottom:1px solid #eee;">${esc(m.numero)}</td>
+              <td style="padding:6px 8px;font-size:11px;color:#555;border-bottom:1px solid #eee;">${esc(m.concepto)}</td>
               <td style="padding:6px 8px;font-size:11px;text-align:right;font-family:monospace;border-bottom:1px solid #eee;">${m.tipo === 'cargo' ? fmt(m.monto) : ''}</td>
               <td style="padding:6px 8px;font-size:11px;text-align:right;font-family:monospace;border-bottom:1px solid #eee;color:#059669;">${m.tipo === 'abono' ? fmt(m.monto) : ''}</td>
               <td style="padding:6px 8px;font-size:11px;text-align:right;font-family:monospace;font-weight:700;border-bottom:1px solid #eee;color:${m.saldo <= 0.01 ? '#059669' : '#1a1a1a'};">${fmt(Math.max(0, m.saldo))}</td>
@@ -562,9 +575,9 @@ function buildEstadoCuentaHTML(data: EstadoCuentaPDF, empresa: EmpresaPDF): stri
             const detalle = [comp.descripcion, comp.banco, comp.numero_cheque ? 'Ch. ' + comp.numero_cheque : null, comp.operacion ? 'Op. ' + comp.operacion.numero : null].filter(Boolean).join(' · ') || '—';
             return `
               <tr style="background:${isVencido ? '#fff5f5' : i % 2 === 0 ? 'white' : '#f8f9fa'};">
-                <td style="padding:6px 8px;font-size:11px;color:#555;border-bottom:1px solid #eee;">${COMP_TIPO[comp.tipo] ?? comp.tipo}</td>
+                <td style="padding:6px 8px;font-size:11px;color:#555;border-bottom:1px solid #eee;">${esc(COMP_TIPO[comp.tipo] ?? comp.tipo)}</td>
                 <td style="padding:6px 8px;font-size:11px;font-weight:600;color:${isVencido ? '#dc2626' : '#1a1a1a'};border-bottom:1px solid #eee;">${fmtFecha(comp.fecha_vencimiento)}${isVencido ? ' &#9888;' : ''}</td>
-                <td style="padding:6px 8px;font-size:11px;color:#555;border-bottom:1px solid #eee;">${detalle}</td>
+                <td style="padding:6px 8px;font-size:11px;color:#555;border-bottom:1px solid #eee;">${esc(detalle)}</td>
                 <td style="padding:6px 8px;font-size:11px;text-align:right;font-family:monospace;font-weight:700;color:${isVencido ? '#dc2626' : '#1a1a1a'};border-bottom:1px solid #eee;">${fmt(Number(comp.monto))}</td>
               </tr>
             `;
@@ -574,7 +587,7 @@ function buildEstadoCuentaHTML(data: EstadoCuentaPDF, empresa: EmpresaPDF): stri
     </div>
   ` : '';
 
-  const footerParts = [empresa.nombre, empresa.cuit ? `CUIT ${empresa.cuit}` : null, empresa.telefono ? `Tel: ${empresa.telefono}` : null, empresa.email, empresa.direccion].filter(Boolean).join(' · ');
+  const footerParts = esc([empresa.nombre, empresa.cuit ? `CUIT ${empresa.cuit}` : null, empresa.telefono ? `Tel: ${empresa.telefono}` : null, empresa.email, empresa.direccion].filter(Boolean).join(' · '));
 
   return `<!DOCTYPE html>
 <html lang="es">
@@ -592,12 +605,12 @@ function buildEstadoCuentaHTML(data: EstadoCuentaPDF, empresa: EmpresaPDF): stri
     <div>
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;">
         ${logoTag}
-        <div style="color:${NAVY};font-size:15px;font-weight:900;">${empresa.nombre}</div>
+        <div style="color:${NAVY};font-size:15px;font-weight:900;">${esc(empresa.nombre)}</div>
       </div>
-      ${empresa.cuit     ? `<div style="color:#555;font-size:11px;">CUIT: ${empresa.cuit}</div>` : ''}
-      ${empresa.telefono ? `<div style="color:#555;font-size:11px;">Tel: ${empresa.telefono}</div>` : ''}
-      ${empresa.email    ? `<div style="color:#555;font-size:11px;">${empresa.email}</div>` : ''}
-      ${empresa.direccion? `<div style="color:#555;font-size:11px;">${empresa.direccion}</div>` : ''}
+      ${empresa.cuit     ? `<div style="color:#555;font-size:11px;">CUIT: ${esc(empresa.cuit)}</div>` : ''}
+      ${empresa.telefono ? `<div style="color:#555;font-size:11px;">Tel: ${esc(empresa.telefono)}</div>` : ''}
+      ${empresa.email    ? `<div style="color:#555;font-size:11px;">${esc(empresa.email)}</div>` : ''}
+      ${empresa.direccion? `<div style="color:#555;font-size:11px;">${esc(empresa.direccion)}</div>` : ''}
     </div>
     <div style="text-align:right;">
       <div style="color:${NAVY};font-size:22px;font-weight:900;letter-spacing:1px;">ESTADO DE CUENTA</div>
@@ -610,16 +623,16 @@ function buildEstadoCuentaHTML(data: EstadoCuentaPDF, empresa: EmpresaPDF): stri
   <div style="background:#f8f9fa;border-radius:8px;padding:10px 14px;margin-bottom:20px;border-left:4px solid ${NAVY};">
     <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:#888;margin-bottom:4px;">Cliente</div>
     <div style="display:flex;align-items:baseline;gap:16px;">
-      <span style="font-size:15px;font-weight:700;color:#1a1a1a;">${clienteNombre}</span>
-      ${cl.documento_nro ? `<span style="font-size:11px;color:#555;">${cl.tipo_persona === 'juridica' ? 'CUIT' : 'DNI'}: ${cl.documento_nro}</span>` : ''}
+      <span style="font-size:15px;font-weight:700;color:#1a1a1a;">${esc(clienteNombre)}</span>
+      ${cl.documento_nro ? `<span style="font-size:11px;color:#555;">${cl.tipo_persona === 'juridica' ? 'CUIT' : 'DNI'}: ${esc(cl.documento_nro)}</span>` : ''}
     </div>
     ${(cl.telefono || cl.email) ? `
       <div style="display:flex;gap:18px;font-size:11px;color:#555;margin-top:2px;">
-        ${cl.telefono ? `<span>Tel: ${cl.telefono}</span>` : ''}
-        ${cl.email    ? `<span>${cl.email}</span>` : ''}
+        ${cl.telefono ? `<span>Tel: ${esc(cl.telefono)}</span>` : ''}
+        ${cl.email    ? `<span>${esc(cl.email)}</span>` : ''}
       </div>
     ` : ''}
-    ${(cl.direccion || cl.localidad) ? `<div style="font-size:11px;color:#555;margin-top:1px;">${[cl.direccion, cl.localidad].filter(Boolean).join(', ')}</div>` : ''}
+    ${(cl.direccion || cl.localidad) ? `<div style="font-size:11px;color:#555;margin-top:1px;">${esc([cl.direccion, cl.localidad].filter(Boolean).join(', '))}</div>` : ''}
   </div>
 
   <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:24px;">
@@ -751,9 +764,6 @@ const fmtCant = (n: number, unidad: string) => {
   const s = Number.isInteger(v) ? String(v) : v.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return unidad && unidad !== 'u' ? `${s} ${unidad}` : s;
 };
-
-const esc = (s: unknown) => String(s ?? '')
-  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** Fichas técnicas completas: un bloque por ítem que tenga ficha del configurador, croquis o anexos. */
 function fichasHTML(items: CompraItemPDF[]): string {
@@ -943,7 +953,7 @@ function buildEstadoCuentaProveedorHTML(d: EstadoCuentaProveedorPDF, empresa: Em
   const saldado = Math.abs(saldo_final) <= 0.01;
   const aFavor = saldo_final < -0.01;
   const saldoColor = saldado ? '#059669' : aFavor ? '#0369a1' : '#d97706';
-  const esc2 = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const esc2 = esc;
 
   const periodo = d.periodo.desde || d.periodo.hasta
     ? `${d.periodo.desde ? `del ${fmtFecha(d.periodo.desde)}` : ''}${d.periodo.hasta ? ` al ${fmtFecha(d.periodo.hasta)}` : ''}`.trim()
@@ -1190,3 +1200,4 @@ function buildServicioHTML(d: ServicioPDF, empresa: EmpresaPDF): string {
 export async function generarPDFServicio(data: ServicioPDF, empresa: EmpresaPDF): Promise<Buffer> {
   return renderPDF(buildServicioHTML(data, empresa));
 }
+export { buildHTML as htmlRecibo, buildEstadoCuentaHTML as htmlEstadoCuenta };

@@ -1,11 +1,12 @@
 import { useState, useEffect } from 'react';
-import { SlidersHorizontal, Users, Building2, Palette, Plus, Pencil, Check, X, Layers, Settings2, ToggleLeft, ToggleRight, Save, Eye, EyeOff, MessageSquare, MapPin, Trash2, GripVertical, DatabaseBackup, CheckCircle2, XCircle, AlertTriangle, HardDrive, Clock, Wrench, FolderTree, ChevronRight, Boxes, CreditCard, Tag, Square, ReceiptText } from 'lucide-react';
+import { SlidersHorizontal, Users, Building2, Palette, Plus, Pencil, Check, X, Layers, Settings2, ToggleLeft, ToggleRight, Save, Eye, EyeOff, MessageSquare, MapPin, Trash2, GripVertical, DatabaseBackup, CheckCircle2, XCircle, AlertTriangle, HardDrive, Clock, Wrench, FolderTree, ChevronRight, Boxes, CreditCard, Tag, Square, ReceiptText, ShieldCheck } from 'lucide-react';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { toastApiError } from '@/lib/apiError';
 import { useAuth } from '@/hooks/useAuth';
 import { SectionHero } from '@/components/SectionHero';
+import { PanelSeguridad } from '@/pages/PanelSeguridad';
 import { PanelFacturacion } from '@/pages/facturacion/PanelFacturacion';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -22,7 +23,7 @@ interface Servicio { id: string; nombre: string; descripcion: string | null; pre
 interface FormaPago { id: string; nombre: string; descuento_pct: number; orden: number; activo: boolean; }
 interface Categoria { id: string; nombre: string; parent_id: string | null; orden: number; activo: boolean; }
 interface Modelo { id: string; nombre: string; categoria_id: string | null; descripcion: string | null; variantes_count: number; activo: boolean; }
-interface Usuario { id: string; nombre: string; email: string; rol: 'admin' | 'vendedor' | 'consulta'; activo: boolean; created_at: string; }
+interface Usuario { id: string; nombre: string; email: string; rol: 'admin' | 'vendedor' | 'consulta'; activo: boolean; created_at: string; totp_activo?: boolean; }
 
 // ── Small inline form ─────────────────────────────────────────────────────────
 
@@ -1410,6 +1411,15 @@ function PanelUsuarios({ currentUserId }: { currentUserId: string }) {
     load();
   }
 
+  async function quitar2fa(u: Usuario) {
+    if (!confirm(`¿Quitar la verificación en dos pasos de ${u.nombre}? Podrá ingresar solo con su contraseña.`)) return;
+    try {
+      await api.post(`/usuarios/${u.id}/2fa/reset`, {});
+      toast.success('Verificación en dos pasos quitada');
+      await load();
+    } catch (e) { toastApiError(e); }
+  }
+
   async function toggleActivo(u: Usuario) {
     try {
       await api.put(`/usuarios/${u.id}`, { nombre: u.nombre, email: u.email, rol: u.rol, activo: !u.activo, password: '' });
@@ -1470,6 +1480,12 @@ function PanelUsuarios({ currentUserId }: { currentUserId: string }) {
                   <p className="text-xs text-gray-600">{u.email}</p>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
+                  {u.totp_activo && (
+                    <button onClick={() => quitar2fa(u)} title="Quitar verificación en dos pasos"
+                      className="h-8 px-2 text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-300 rounded hover:bg-amber-100">
+                      Quitar 2FA
+                    </button>
+                  )}
                   <button onClick={() => { setEditId(u.id); setAdding(false); }}
                     className="p-1.5 text-gray-600 hover:text-slate-600 rounded hover:bg-gray-100">
                     <Pencil size={13} />
@@ -1851,9 +1867,9 @@ function PanelBackups() {
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 
-type Panel = 'empresa' | 'usuarios' | 'localidades' | 'tipos_abertura' | 'sistemas' | 'materiales' | 'lineas' | 'vidrios' | 'colores' | 'servicios' | 'formas_pago' | 'categorias' | 'modelos' | 'mensajes' | 'backups' | 'facturacion' | null;
+type Panel = 'empresa' | 'usuarios' | 'seguridad' | 'localidades' | 'tipos_abertura' | 'sistemas' | 'materiales' | 'lineas' | 'vidrios' | 'colores' | 'servicios' | 'formas_pago' | 'categorias' | 'modelos' | 'mensajes' | 'backups' | 'facturacion' | null;
 
-const CATALOG_BTNS: { id: Exclude<Panel, 'empresa' | 'usuarios' | 'localidades' | 'facturacion' | null>; label: string; icon: typeof Layers; desc: string }[] = [
+const CATALOG_BTNS: { id: Exclude<Panel, 'empresa' | 'usuarios' | 'seguridad' | 'localidades' | 'facturacion' | null>; label: string; icon: typeof Layers; desc: string }[] = [
   { id: 'categorias',     label: 'Categorías',          icon: FolderTree, desc: 'Árbol de navegación del catálogo (los niveles los definís vos)' },
   { id: 'tipos_abertura', label: 'Tipos de abertura', icon: Layers,    desc: 'Ventana, puerta, celosía...' },
   { id: 'sistemas',       label: 'Sistemas',           icon: Settings2, desc: 'Sistema técnico: perfiles y método de construcción (Herrero, Módena, A30...)' },
@@ -1928,6 +1944,11 @@ export function Configuracion() {
           <AccordionItem id="usuarios" label="Usuarios" icon={Users} desc="Accesos y roles del equipo"
             open={openPanel === 'usuarios'} onToggle={() => togglePanel('usuarios')}>
             <PanelUsuarios currentUserId={user?.id ?? ''} />
+          </AccordionItem>
+          <div className="border-t border-gray-200" />
+          <AccordionItem id="seguridad" label="Seguridad de mi cuenta" icon={ShieldCheck} desc="Verificación en dos pasos (opcional)"
+            open={openPanel === 'seguridad'} onToggle={() => togglePanel('seguridad')}>
+            <PanelSeguridad />
           </AccordionItem>
           <div className="border-t border-gray-200" />
           <AccordionItem id="localidades" label="Localidades" icon={MapPin} desc="Ciudades y zonas disponibles al cargar clientes"

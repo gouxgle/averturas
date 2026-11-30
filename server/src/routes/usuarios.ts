@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { db } from '../db.js';
 import { validateBody } from '../lib/validate.js';
 import { UsuarioSchema } from '../lib/schemas.js';
+import { invalidarCacheUsuario } from '../middleware/auth.js';
 
 const usuarios = new Hono();
 
@@ -22,7 +23,7 @@ usuarios.get('/', async (c) => {
   if (!requireAdmin(user.rol)) return c.json({ error: 'Sin permisos' }, 403);
 
   const { rows } = await db.query(
-    `SELECT id, nombre, email, rol, activo, created_at FROM usuarios ORDER BY nombre`
+    `SELECT id, nombre, email, rol, activo, created_at, totp_activo FROM usuarios ORDER BY nombre`
   );
   return c.json(rows);
 });
@@ -38,7 +39,7 @@ usuarios.post('/', async (c) => {
   const existing = await db.query(`SELECT id FROM usuarios WHERE email = $1`, [email.toLowerCase().trim()]);
   if (existing.rows[0]) return c.json({ error: 'Ya existe un usuario con ese email' }, 409);
 
-  const hash = await bcrypt.hash(password, 10);
+  const hash = await bcrypt.hash(password, 12);
   const { rows } = await db.query(
     `INSERT INTO usuarios (nombre, email, password_hash, rol)
      VALUES ($1, $2, $3, $4) RETURNING id, nombre, email, rol, activo, created_at`,
@@ -67,13 +68,14 @@ usuarios.put('/:id', async (c) => {
 
   if (password) {
     if (password.length < 8) return c.json({ error: 'La contraseña debe tener al menos 8 caracteres' }, 400);
-    const hash = await bcrypt.hash(password, 10);
+    const hash = await bcrypt.hash(password, 12);
     const { rows } = await db.query(
       `UPDATE usuarios SET nombre=$1, email=$2, password_hash=$3, rol=$4, activo=$5, updated_at=now()
        WHERE id=$6 RETURNING id, nombre, email, rol, activo`,
       [nombre.trim(), email.toLowerCase().trim(), hash, rol, activo ?? true, id]
     );
     if (!rows[0]) return c.json({ error: 'no encontrado' }, 404);
+    invalidarCacheUsuario(id);
     return c.json(rows[0]);
   } else {
     const { rows } = await db.query(
@@ -82,8 +84,22 @@ usuarios.put('/:id', async (c) => {
       [nombre.trim(), email.toLowerCase().trim(), rol, activo ?? true, id]
     );
     if (!rows[0]) return c.json({ error: 'no encontrado' }, 404);
+    invalidarCacheUsuario(id);
     return c.json(rows[0]);
   }
+});
+
+// Un admin quita el 2FA de otro usuario (p. ej. perdió el celular y los códigos de recuperación)
+usuarios.post('/:id/2fa/reset', async (c) => {
+  const user = c.get('user');
+  if (!requireAdmin(user.rol)) return c.json({ error: 'Sin permisos' }, 403);
+  const id = c.req.param('id');
+  const { rowCount } = await db.query(
+    `UPDATE usuarios SET totp_activo = false, totp_secret = NULL, totp_recuperacion = NULL, totp_activado_at = NULL
+     WHERE id = $1`, [id]);
+  if (!rowCount) return c.json({ error: 'no encontrado' }, 404);
+  invalidarCacheUsuario(id);
+  return c.json({ ok: true });
 });
 
 export default usuarios;

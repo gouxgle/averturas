@@ -11,6 +11,7 @@ import {
   ArrowRight, ChevronRight, Clock, CheckCircle2, AlertCircle, Tag, Zap, Receipt, Ruler,
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { useAuth } from '@/hooks/useAuth';
 import { SectionHero } from '@/components/SectionHero';
 import { fechaDiaAR } from '@/lib/utils';
 
@@ -282,6 +283,8 @@ function AlertaCard({ alerta }: { alerta: Alerta }) {
 // ── Componente principal ──────────────────────────────────────────────────────
 
 export function Reportes() {
+  const { user } = useAuth();
+  const esAdmin = user?.rol === 'admin'; // el objetivo se guarda en /empresa (solo admin)
   const navigate = useNavigate();
 
   const [filtro, setFiltro] = useState<FiltroTiempo>('mes');
@@ -1066,7 +1069,7 @@ export function Reportes() {
                 <Target size={12} className="text-violet-500" />
                 Objetivos del mes
               </h3>
-              {!editandoObjetivo && (
+              {!editandoObjetivo && esAdmin && (
                 <button onClick={() => { setNuevoObjetivo(String(data?.objetivo.objetivo_ventas ?? 0)); setEditandoObjetivo(true); }}
                   className="p-1 rounded hover:bg-gray-100 text-gray-600 hover:text-gray-600">
                   <Edit2 size={11} />
@@ -1102,10 +1105,12 @@ export function Reportes() {
                   <div className="text-center py-4">
                     <Target size={24} className="text-gray-600 mx-auto mb-2" />
                     <p className="text-xs text-gray-600">Sin objetivo configurado</p>
-                    <button onClick={() => { setNuevoObjetivo(''); setEditandoObjetivo(true); }}
-                      className="mt-2 text-xs text-blue-600 hover:underline">
-                      Configurar objetivo
-                    </button>
+                    {esAdmin && (
+                      <button onClick={() => { setNuevoObjetivo(''); setEditandoObjetivo(true); }}
+                        className="mt-2 text-xs text-blue-600 hover:underline">
+                        Configurar objetivo
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <>

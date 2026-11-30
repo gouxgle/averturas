@@ -1,4 +1,5 @@
 const TOKEN_KEY = 'aberturas_token';
+export const LOGIN_MSG_KEY = 'aberturas_login_msg';
 
 // sessionStorage: se borra al cerrar la ventana/pestaña (no persiste entre sesiones)
 export const tokenStorage = {
@@ -37,11 +38,15 @@ async function request<T>(method: string, path: string, body?: unknown, opts?: R
   });
 
   if (res.status === 401) {
+    const err = await res.json().catch(() => ({})) as { error?: string };
+    const msg = err.error ?? 'No autorizado';
     if (!opts?.silent) {
+      // Si había sesión, el login muestra por qué se cerró (venció, usuario desactivado...)
+      if (token) { try { sessionStorage.setItem(LOGIN_MSG_KEY, msg); } catch { /* sin storage */ } }
       tokenStorage.clear();
       window.location.href = '/login';
     }
-    throw new Error('No autorizado');
+    throw new Error(msg);
   }
 
   if (!res.ok) {

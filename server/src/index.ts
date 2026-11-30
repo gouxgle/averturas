@@ -51,6 +51,8 @@ import actividadRoutes       from './routes/actividad.js';
 import * as Sentry from '@sentry/node';
 import { authMiddleware } from './middleware/auth.js';
 import { rateLimit }     from './middleware/rateLimit.js';
+import { rolesMiddleware } from './middleware/roles.js';
+import { bodyLimit } from 'hono/body-limit';
 
 const app = new Hono();
 
@@ -110,6 +112,11 @@ app.use('*', secureHeaders({
 
 // ── Rutas públicas ────────────────────────────────────────────
 const api = new Hono();
+// Tope global de body: los videos de servicios técnicos llegan a 50 MB.
+api.use('*', bodyLimit({
+  maxSize: 60 * 1024 * 1024,
+  onError: (c) => c.json({ error: 'El archivo es demasiado grande' }, 413),
+}));
 // 60 req/min por IP en rutas públicas (ver presupuesto, aprobar online)
 api.use('/pub/*',  rateLimit(60,  60_000, 'pub'));
 // 10 intentos/min por IP en login (anti brute-force)
@@ -120,6 +127,7 @@ api.route('/auth', authRoutes);
 // ── Rutas protegidas ──────────────────────────────────────────
 const apiAuth = new Hono();
 apiAuth.use('*', authMiddleware);
+apiAuth.use('*', rolesMiddleware); // consulta = solo lectura; vendedor sin acciones de configuración
 apiAuth.route('/clientes',      clientesRoutes);
 apiAuth.route('/productos',     productosRoutes);
 apiAuth.route('/operaciones',   operacionesRoutes);

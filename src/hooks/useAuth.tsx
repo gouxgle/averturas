@@ -11,7 +11,8 @@ export interface AuthUser {
 interface AuthContextType {
   user: AuthUser | null;
   loading: boolean;
-  signIn: (email: string, password: string) => Promise<{ error: string | null }>;
+  signIn: (email: string, password: string) => Promise<{ error: string | null; desafio?: string }>;
+  signIn2fa: (desafio: string, codigo: string) => Promise<{ error: string | null }>;
   signOut: () => void;
 }
 
@@ -34,8 +35,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   async function signIn(email: string, password: string) {
     try {
+      const r = await api.post<{ token?: string; user?: AuthUser; requiere_2fa?: boolean; desafio?: string }>(
+        '/auth/login', { email, password }, { silent: true }
+      );
+      // Usuario con segundo factor: todavía no hay sesión, falta el código
+      if (r.requiere_2fa && r.desafio) return { error: null, desafio: r.desafio };
+      const { token, user } = r as { token: string; user: AuthUser };
+      tokenStorage.set(token);
+      setUser(user);
+      return { error: null };
+    } catch (e) {
+      return { error: (e as Error).message };
+    }
+  }
+
+  async function signIn2fa(desafio: string, codigo: string) {
+    try {
       const { token, user } = await api.post<{ token: string; user: AuthUser }>(
-        '/auth/login', { email, password }
+        '/auth/login/2fa', { desafio, codigo }, { silent: true }
       );
       tokenStorage.set(token);
       setUser(user);
@@ -52,7 +69,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, signIn, signOut }}>
+    <AuthContext.Provider value={{ user, loading, signIn, signIn2fa, signOut }}>
       {children}
     </AuthContext.Provider>
   );

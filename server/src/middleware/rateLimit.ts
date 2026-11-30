@@ -12,12 +12,14 @@ setInterval(() => {
   }
 }, 5 * 60 * 1000);
 
-function getIp(c: Context): string {
-  return (
-    c.req.header('x-forwarded-for')?.split(',')[0].trim() ??
-    c.req.header('x-real-ip') ??
-    'unknown'
-  );
+// nginx manda X-Real-IP y X-Forwarded-For con $remote_addr (reemplazado, no agregado).
+// Se prioriza x-real-ip; del x-forwarded-for se toma el ÚLTIMO valor (el que agregó el
+// proxy propio), nunca el primero, que lo controla el cliente.
+export function getIp(c: Context): string {
+  const real = c.req.header('x-real-ip')?.trim();
+  if (real) return real;
+  const xff = c.req.header('x-forwarded-for')?.split(',').map(s => s.trim()).filter(Boolean);
+  return xff?.length ? xff[xff.length - 1] : 'unknown';
 }
 
 /**

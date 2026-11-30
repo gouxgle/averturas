@@ -35,6 +35,21 @@ export function entornoDe(appUrl: string | undefined): 'test' | 'produccion' | '
   return 'local';
 }
 
+/**
+ * El snapshot de la proforma (congelado al enviar, y base del hash de revisiones) trae el DNI y el email del
+ * cliente. El link público lo abre cualquiera que lo tenga: se quitan al servir, sin tocar el snapshot guardado
+ * (cambiarlo alteraría el hash y las proformas ya enviadas aparecerían como "editadas después del envío").
+ */
+export function sinDatosPersonales<T>(snapshot: T): T {
+  if (!snapshot || typeof snapshot !== 'object') return snapshot;
+  const snap = snapshot as Record<string, unknown>;
+  const cl = snap.cliente;
+  if (!cl || typeof cl !== 'object') return snapshot;
+  const { documento_nro: _d, email: _e, ...resto } = cl as Record<string, unknown>;
+  void _d; void _e;
+  return { ...snap, cliente: resto } as T;
+}
+
 // Trae datos completos para emails (cliente + empresa)
 async function fetchCtxEmail(operacionId: string) {
   const { rows: [row] } = await db.query(`
@@ -110,7 +125,7 @@ pub.get('/presupuesto/:token', async (c) => {
   const ultima = revisiones[revisiones.length - 1];
 
   return c.json({
-    ...rev.snapshot,
+    ...sinDatosPersonales(rev.snapshot),
     empresa,
     // El estado se sirve VIVO — pisa el que trae el snapshot (congelado al enviar).
     estado: rev.estado_actual,
@@ -128,6 +143,7 @@ pub.get('/presupuesto/:token', async (c) => {
 // MISMA operación, para el comparador del cliente. 404 si "n" es de otra operación.
 pub.get('/presupuesto/:token/revisiones/:n', async (c) => {
   const { token, n } = c.req.param();
+  if (!/^\d{1,9}$/.test(n)) return c.json({ error: 'Revisión no encontrada' }, 404);
   const rev = await buscarRevision(token);
   if (!rev) return c.json({ error: 'Link inválido o expirado' }, 404);
 
@@ -137,7 +153,7 @@ pub.get('/presupuesto/:token/revisiones/:n', async (c) => {
   `, [rev.operacion_id, n]);
   if (!otra) return c.json({ error: 'Revisión no encontrada' }, 404);
 
-  return c.json(otra);
+  return c.json({ ...otra, snapshot: sinDatosPersonales(otra.snapshot) });
 });
 
 // POST /pub/presupuesto/:token/aprobar — aprobación por el cliente
@@ -440,9 +456,7 @@ pub.get('/remito/:token', async (c) => {
         'apellido',      cl.apellido,
         'razon_social',  cl.razon_social,
         'tipo_persona',  cl.tipo_persona,
-        'documento_nro', cl.documento_nro,
         'telefono',      cl.telefono,
-        'email',         cl.email,
         'direccion',     cl.direccion,
         'localidad',     cl.localidad
       ) AS cliente,

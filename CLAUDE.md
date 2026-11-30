@@ -160,6 +160,23 @@ Changelog obligatorio para cambios visibles: `cd server && npm run changelog:add
   `postgres -d aberturas_test`). Guardas: test aborta si apunta a `postgres`/`aberturas-app`. **Prod solo a pedido
   explícito del usuario.** Sentry: el DSN va horneado igual en las dos; el `environment` sale del dominio (`main.tsx`).
 
+## Seguridad de la app (Etapa 2, 2026-11-30)
+
+- **Login**: IP = `x-real-ip` (nginx la pone; `getIp()` de `middleware/rateLimit.ts`). Límite 5/15 min por IP y 10 fallos/15 min por
+  email (nunca bloqueo permanente: un atacante no puede dejar afuera a un admin). Hash falso si el email no existe (mismo tiempo).
+  bcrypt costo 12; los hashes viejos se re-hashean solos al loguear. JWT HS256 de 12 h; sin `JWT_SECRET` el server no arranca.
+- **Sesión verificada contra la base** (`middleware/auth.ts`, caché 30 s): rol y nombre salen de `usuarios`, no del token; usuario
+  desactivado → 401 al instante. Al editar un usuario llamar `invalidarCacheUsuario(id)`.
+- **2FA opcional (TOTP, `otplib`)**: columnas `usuarios.totp_*` (migración `20261130000001`). Se activa en Configuración →
+  "Seguridad de mi cuenta" (QR + 8 códigos de recuperación de un uso); un admin lo quita con `POST /usuarios/:id/2fa/reset`. Sin 2FA
+  el login responde igual que siempre. **Nunca hacerlo obligatorio sin avisar**: deja usuarios afuera.
+- **Roles en escrituras** (`middleware/roles.ts`, tabla declarativa, montado tras `authMiddleware`): GET siempre; `consulta` solo
+  lectura (salvo notificaciones, `POST /agenda/recordar`, `POST /comentarios`); `vendedor` todo menos empresa, configuración, usuarios,
+  backups, DELETE de productos/clientes/proveedores/tablas de catálogo, importar clientes y `POST /stock/ajustar`; admin todo. Un
+  endpoint nuevo solo-admin se agrega a esa tabla. `bodyLimit` 60 MB en `/api`.
+- **PDF server-side**: todo valor va por `esc()`; Chromium sin JavaScript y sin red (solo `data:`/`file:`). Links públicos sin DNI ni
+  email del cliente (`sinDatosPersonales()` en `pub.ts`; el snapshot y su hash no se tocan). PDF de OC con nombre `numero-uuid.pdf`.
+
 ## Stack
 
 - **Frontend**: React 19 + TypeScript + Vite + Tailwind (componentes propios, sin shadcn), React
@@ -281,7 +298,7 @@ proceso). **Hono matchea en orden de registro: rutas específicas siempre antes 
 | `/pub/presupuesto/:token` | GET (snapshot de la revisión + `empresa` viva), `/revisiones/:n`, POST `/aprobar` (solo última revisión y hash vigente, si no 409), `/rechazar` (setea `rechazado_online_at` + `notif_leida=false`), `/responder` |
 | `/pub/remito/:token` | GET + POST `/confirmar` |
 | `/pub/entorno` | sin token: `test`/`produccion`/`local` según `APP_URL` |
-| `/auth` | login, me |
+| `/auth` | login (`requiere_2fa` + `desafio` si el usuario tiene 2FA) → `/login/2fa`, me, `/2fa/estado|iniciar|activar|desactivar` |
 | `/clientes` | `/validar-dni` antes de `/:id`; `/:id/enviar-estado-cuenta-whatsapp` genera PDF |
 | `/productos` | CRUD (sin Zod), `/upload-imagen`, `PATCH /:id/toggle`, `/toggle-salon`, `/toggle-web`, `/disponibilidad`, `/renovar-validez-precios` |
 | `/operaciones` | `POST /venta-rapida`, `/:id/generar-link`, `/:id/enviar-whatsapp`, `/:id/enviar-email`, `PATCH /:id/resolver-respuesta`, `GET /:id/revisiones[/:n]`, `/:id/versiones`, `/ventas-panel`, `/tablero` — todo antes de `GET /:id` |

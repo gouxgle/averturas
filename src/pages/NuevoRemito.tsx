@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useAuth } from '@/hooks/useAuth';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft, Plus, Trash2, Save, Truck, Package,
@@ -128,6 +129,8 @@ function clienteLabel(c: Cliente) {
 
 // ── Componente ────────────────────────────────────────────────
 export function NuevoRemito() {
+  const { user } = useAuth();
+  const esAdmin = user?.rol === 'admin'; // cargar ingreso = POST /stock/ajustar (solo admin)
   const navigate     = useNavigate();
   const { id }       = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
@@ -847,11 +850,11 @@ export function NuevoRemito() {
                   <li key={f.producto_id}
                     className="flex flex-col sm:flex-row sm:items-center gap-2 bg-white rounded-xl border border-amber-200 px-3 py-2">
                     <span className="text-sm text-gray-800 flex-1 min-w-0">{textoFaltante(f)}</span>
-                    <button type="button" onClick={() => cargarIngreso(f)} disabled={cargandoIngreso === f.producto_id}
+                    {esAdmin && <button type="button" onClick={() => cargarIngreso(f)} disabled={cargandoIngreso === f.producto_id}
                       className="shrink-0 inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold disabled:opacity-60">
                       {cargandoIngreso === f.producto_id ? <RefreshCw size={12} className="animate-spin" /> : <Plus size={12} />}
                       Cargar ingreso de {f.pedido - f.disponible}
-                    </button>
+                    </button>}
                   </li>
                 ))}
               </ul>

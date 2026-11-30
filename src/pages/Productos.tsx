@@ -42,6 +42,7 @@ export function ProductoModal({ producto, onClose, onToggle, onToggleSalon, onTo
   zClass?: string;
 }) {
   const [activeImg, setActiveImg]     = useState(0);
+  const { user: usuarioActual } = useAuth();
   const [confirmando, setConfirmando] = useState(false);
   const [eliminando, setEliminando]   = useState(false);
   const [dolarCompra, setDolarCompra] = useState<number | null>(null);
@@ -343,7 +344,7 @@ export function ProductoModal({ producto, onClose, onToggle, onToggleSalon, onTo
               {producto.activo ? 'Desactivar' : 'Activar'}
             </button>
             <div className="flex items-center gap-2">
-              <button onClick={() => setConfirmando(true)} className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-red-200 text-red-500 hover:bg-red-50"><Trash2 size={12}/>Eliminar</button>
+              {usuarioActual?.rol === 'admin' && <button onClick={() => setConfirmando(true)} className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-red-200 text-red-500 hover:bg-red-50"><Trash2 size={12}/>Eliminar</button>}
               <Link to={`/productos/${producto.id}`} onClick={onClose}
                 className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-medium"><Pencil size={12}/>Editar</Link>
             </div>

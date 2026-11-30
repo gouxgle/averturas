@@ -1358,7 +1358,7 @@ compras.post('/ordenes/:id/enviar', async (c) => {
     // no uno regenerado después con otros precios.
     const dirOC = './uploads/compras';
     await mkdir(dirOC, { recursive: true });
-    const archivoOC = `${r.oc.numero}.pdf`;
+    const archivoOC = `${r.oc.numero}-${randomUUID()}.pdf`;   // no adivinable: /uploads se sirve sin auth
     await writeFile(`${dirOC}/${archivoOC}`, r.pdf);
     const urlOC = `/uploads/compras/${archivoOC}`;
 
