@@ -169,8 +169,8 @@ export function NotificationBell() {
     if (marcando || notifs.length === 0) return;
     setMarcando(true);
     try {
-      await api.patch('/notificaciones/marcar-leidas');
-      setNotifs([]);
+      const r = await api.patch<{ sin_cambios?: boolean }>('/notificaciones/marcar-leidas');
+      if (!r?.sin_cambios) setNotifs([]);
     } finally {
       setMarcando(false);
     }
