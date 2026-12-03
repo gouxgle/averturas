@@ -32,6 +32,10 @@ describe('roles: consulta', () => {
       expect(r.status).toBe(200);
       expect(await r.json()).toEqual({ ok: true, sin_cambios: true });
     });
+  it.each([['DELETE', '/api/notificaciones/vista'], ['POST', '/api/notificaciones/marcar-leidas'], ['PATCH', '/api/notificaciones/otra']])(
+    'consulta %s %s -> 403 (el OK sin cambios es solo para los dos PATCH)', async (m, p) => {
+      expect((await call('consulta', m, p)).status).toBe(403);
+    });
   it('la lista blanca no se extiende a otras acciones de comentarios', async () => {
     expect((await call('consulta', 'DELETE', '/api/comentarios/1')).status).toBe(403);
   });

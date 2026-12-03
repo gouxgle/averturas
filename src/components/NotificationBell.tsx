@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Bell, CheckCircle2, AlertTriangle, Target, X, Truck, XCircle, CalendarClock, Banknote, Undo2, Frown } from 'lucide-react';
 import { api } from '@/lib/api';
+import { useAuth } from '@/hooks/useAuth';
 import { formatCurrency } from '@/lib/utils';
 import { toast } from 'sonner';
 import { AccionesEntrega } from '@/components/remitos/AccionesEntrega';
@@ -81,6 +82,9 @@ function fmtRelativo(iso: string) {
 
 export function NotificationBell() {
   const navigate  = useNavigate();
+  // Consulta no cambia los flags globales de "leída" (el server responde OK sin cambios):
+  // sin el botón, la campanita no se vacía en falso para volver a llenarse en el próximo poll.
+  const soloLectura = useAuth().user?.rol === 'consulta';
   const [notifs, setNotifs]   = useState<Notif[]>([]);
   const [open, setOpen]       = useState(false);
   const [marcando, setMarcando] = useState(false);
@@ -215,7 +219,7 @@ export function NotificationBell() {
               )}
             </div>
             <div className="flex items-center gap-1">
-              {count > 0 && (
+              {count > 0 && !soloLectura && (
                 <button
                   onClick={marcarLeidas}
                   disabled={marcando}

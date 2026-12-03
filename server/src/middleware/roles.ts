@@ -51,7 +51,10 @@ export const SOLO_ADMIN: Regla[] = [
 /** Notificaciones: sus flags de "leída" son globales (las ven todos). Un usuario de consulta no los cambia
  *  (no puede "leer" por un admin una aprobación o un reclamo), pero la respuesta es OK sin cambios para que
  *  su campanita y sus avisos no muestren errores (AvisosEmergentes ya recuerda en memoria lo que cerró). */
-const NOTIFICACIONES = '/notificaciones/**';
+const NOTIFICACIONES_SIN_CAMBIOS: Regla[] = [
+  { metodos: ['PATCH'], path: '/notificaciones/vista' },
+  { metodos: ['PATCH'], path: '/notificaciones/marcar-leidas' },
+];
 
 function coincide(r: Regla, metodo: string, path: string): boolean {
   if (!r.metodos.includes(metodo)) return false;
@@ -82,7 +85,7 @@ export const rolesMiddleware = createMiddleware(async (c, next) => {
   }
 
   // consulta (y cualquier rol desconocido)
-  if (coincide({ metodos: ESCRIBIR, path: NOTIFICACIONES }, metodo, path)) return c.json({ ok: true, sin_cambios: true });
+  if (NOTIFICACIONES_SIN_CAMBIOS.some(r => coincide(r, metodo, path))) return c.json({ ok: true, sin_cambios: true });
   if (CONSULTA_PERMITIDO.some(r => coincide(r, metodo, path))) return next();
   return c.json({ error: 'Tu usuario es de solo consulta' }, 403);
 });
