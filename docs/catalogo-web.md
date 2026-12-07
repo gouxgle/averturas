@@ -119,20 +119,12 @@ No hace falta filtrar por publicado ni por activo: la vista ya lo hace.
 `imagenes` guarda **rutas relativas**, tipo `/uploads/productos/<uuid>.webp`. Son archivos
 `.webp` ya optimizados (máx. 1600×1600, calidad 82) en el volumen de uploads.
 
-Dos formas de servirlas, en orden de preferencia:
+Se sirven montando **solo `uploads/productos`**, en solo lectura, en el contenedor del sitio (la
+única forma soportada; detalle en "Lado del sitio"). Las rutas de la base funcionan tal cual, mismo
+origen, y el sitio público no depende de que la app de gestión esté levantada.
 
-1. **Montar el volumen en el contenedor del sitio, en solo lectura** (recomendado):
-   ```yaml
-   volumes:
-     - /var/lib/docker-data/aberturas/uploads:/usr/share/nginx/html/uploads:ro
-   ```
-   Las rutas de la base funcionan tal cual, mismo origen, y el sitio público **no depende de
-   que la app de gestión esté levantada**.
-
-2. **Apuntar al contenedor de aberturas**: prefijar con
-   `https://aberturas.cesarbritez.com.ar`. Funciona hoy (`/uploads/*` se sirve sin
-   autenticación, con cache de 7 días) pero acopla la disponibilidad del sitio público a la
-   del sistema de gestión.
+**Nunca montar `uploads` entero** (ni apuntar el sitio a `/uploads/*` de la app de gestión para algo
+que no sea `productos/`): ahí también hay comprobantes de pago, firmas de remitos y adjuntos de clientes.
 
 ## Lado del sitio
 
