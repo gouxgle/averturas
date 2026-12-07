@@ -134,15 +134,15 @@ Dos formas de servirlas, en orden de preferencia:
    autenticación, con cache de 7 días) pero acopla la disponibilidad del sitio público a la
    del sistema de gestión.
 
-## Pendiente del lado del sitio
+## Lado del sitio
 
-Hoy `webcesarbritez` es **nginx sirviendo HTML estático**, sin backend ni driver de
-Postgres — no puede ejecutar SQL. Para consumir esta vista necesita un proceso propio. Dos
-caminos razonables:
+`webcesarbritez` ya tiene su backend: `api/` (Node + Hono + `pg`) que lee la vista `catalogo_web`
+con el rol `web_catalogo` y expone `/api/catalogo`. El nginx del sitio monta **solo**
+`uploads/productos` en `:ro`:
 
-- Un backend chico (Node + `pg`) que sirva `/api/catalogo` y renderice o entregue JSON.
-- Un paso de build que corra la query, escriba un `catalogo.json` estático y lo hornee en la
-  imagen (o lo regenere por cron). Cero credenciales en runtime, a costa de que el catálogo
-  se actualice cuando corre el build.
+```yaml
+- /var/lib/docker-data/aberturas/uploads/productos:/usr/share/nginx/html/uploads/productos:ro
+```
 
-La vista y el rol sirven igual para cualquiera de los dos.
+Nunca se monta `uploads` entero: ahí hay comprobantes, remitos y adjuntos que no deben ser públicos.
+Pasos de activación en prod, test y rollback: `webcesarbritez/vps/PROD-CATALOGO.md`.
