@@ -10,6 +10,8 @@ Flujo: presupuesto → aprobación → recibo de pago → remito de entrega.
   Proveedores — ver "Pendientes" abajo), `docs/pedidos-rediseno-pendiente.md` (diseño
   anterior de pedidos, superado por `compras-plan.md`; queda por las ideas descartadas),
   `docs/catalogo-web.md` (contrato de datos para el sitio web público).
+- **Pagos con Mercado Pago** (proformas aprobadas online): estado, decisiones, contrato y puesta en marcha en
+  `docs/mercadopago.md`. Apagado hasta tener credenciales (`MP_ACCESS_TOKEN`, `MP_WEBHOOK_SECRET`) y activarlo en Configuración.
 
 ## Pendientes y estado al 2026-09-23 (leer al empezar una sesión)
 
