@@ -14,6 +14,7 @@ import { api } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 import { SectionHero } from '@/components/SectionHero';
 import { fechaDiaAR } from '@/lib/utils';
+import { BalanceAnual } from './BalanceAnual';
 
 // ── Tipos ─────────────────────────────────────────────────────────────────────
 
@@ -55,6 +56,7 @@ interface ResumenData {
     aprobados: number;
     cancelados: number;
     en_proceso: number;
+    rechazados?: number;
     tasa_cierre: number;
   };
   finanzas: {
@@ -282,7 +284,31 @@ function AlertaCard({ alerta }: { alerta: Alerta }) {
 
 // ── Componente principal ──────────────────────────────────────────────────────
 
+/** Selector de vista (Período / Balance anual), compartido por las dos pantallas. */
+function SelectorVista({ vista, onChange }: { vista: 'periodo' | 'balance'; onChange: (v: 'periodo' | 'balance') => void }) {
+  return (
+    <div className="inline-flex gap-1 bg-white/70 rounded-xl p-1">
+      {([['periodo', 'Por período'], ['balance', 'Balance anual']] as const).map(([k, label]) => (
+        <button key={k} onClick={() => onChange(k)}
+          className={`h-11 sm:h-9 px-4 rounded-lg text-sm font-medium transition-all ${
+            vista === k ? 'bg-white shadow-md text-gray-900' : 'text-gray-600 hover:text-gray-700'
+          }`}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function Reportes() {
+  const [vista, setVista] = useState<'periodo' | 'balance'>('periodo');
+  const selector = <SelectorVista vista={vista} onChange={setVista} />;
+  return vista === 'balance'
+    ? <BalanceAnual selectorVista={selector} />
+    : <ReportesPeriodo selectorVista={selector} />;
+}
+
+function ReportesPeriodo({ selectorVista }: { selectorVista: React.ReactNode }) {
   const { user } = useAuth();
   const esAdmin = user?.rol === 'admin'; // el objetivo se guarda en /empresa (solo admin)
   const navigate = useNavigate();
@@ -447,6 +473,7 @@ export function Reportes() {
           </button>
         </>}
       />
+      <div>{selectorVista}</div>
 
       {/* ── KPIs row ── */}
       {loading ? (

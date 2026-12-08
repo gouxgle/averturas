@@ -11,6 +11,7 @@ import { BonificacionError } from '../lib/bonificacion.js';
 import { facturadoDe } from '../lib/fiscal/origenes.js';
 import { asentarSaldoFavor, montoEnSaldoFavor } from '../lib/saldoFavor.js';
 import { sincronizarReserva, bloquearProductosDeOperaciones } from '../lib/reservas.js';
+import { SQL_ESTADOS_VENDIDOS } from '../lib/informes.js';
 import {
   crearRecibo, ReciboError, normalizarPagos, guardarPagos, resolverComprobantes, nextNumeroRecibo,
   cerrarCompromisosSiSaldado, generarYEnviarReciboWhatsapp, RECIBO_DETALLE_SQL, FORMA_PAGO_COMBINADO,
@@ -215,7 +216,7 @@ recibos.get('/tablero', async (c) => {
     db.query(`
       SELECT COUNT(DISTINCT op.id)::int AS count
       FROM operaciones op
-      WHERE op.estado NOT IN ('cancelado', 'presupuesto', 'enviado')
+      WHERE op.estado IN ${SQL_ESTADOS_VENDIDOS}
         AND EXISTS (SELECT 1 FROM recibos r WHERE r.operacion_id = op.id AND r.estado = 'emitido')
         AND (SELECT oc.saldo FROM operacion_cobranza oc WHERE oc.operacion_id = op.id) > 0.01
     `, []),

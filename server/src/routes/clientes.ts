@@ -7,6 +7,7 @@ import { registrarActividad } from '../lib/actividad.js';
 import { cuitValido, normalizarCuit } from '../lib/fiscal/cuit.js';
 import { generarPDFEstadoCuenta, type EstadoCuentaPDF, type EmpresaPDF } from '../lib/pdf.js';
 import { enviarWhatsapp, enviarWhatsappPdf } from '../lib/whatsapp.js';
+import { SQL_ESTADOS_VENDIDOS } from '../lib/informes.js';
 
 const clientes = new Hono();
 
@@ -204,7 +205,7 @@ clientes.get('/panel', async (c) => {
         COUNT(*) FILTER (WHERE created_at >= $1::timestamp)::int AS nuevos_mes,
         (SELECT COUNT(*)::int FROM (
           SELECT cl2.id FROM clientes cl2
-          JOIN operaciones o ON o.cliente_id = cl2.id AND o.estado NOT IN ('presupuesto','enviado','cancelado')
+          JOIN operaciones o ON o.cliente_id = cl2.id AND o.estado IN ${SQL_ESTADOS_VENDIDOS}
           WHERE cl2.activo = true GROUP BY cl2.id HAVING COUNT(o.id) >= 3
         ) sub) AS clientes_top
       FROM clientes WHERE activo = true
@@ -242,8 +243,8 @@ clientes.get('/panel', async (c) => {
       LEFT JOIN categorias_cliente cat ON cat.id = c.categoria_id
       LEFT JOIN LATERAL (
         SELECT
-          COUNT(*) FILTER (WHERE o.estado NOT IN ('presupuesto','enviado','cancelado'))::int AS operaciones_count,
-          COALESCE(SUM(o.precio_total) FILTER (WHERE o.estado NOT IN ('presupuesto','enviado','cancelado')), 0)::numeric AS valor_total_historico
+          COUNT(*) FILTER (WHERE o.estado IN ${SQL_ESTADOS_VENDIDOS})::int AS operaciones_count,
+          COALESCE(SUM(o.precio_total) FILTER (WHERE o.estado IN ${SQL_ESTADOS_VENDIDOS}), 0)::numeric AS valor_total_historico
         FROM operaciones o WHERE o.cliente_id = c.id
       ) ops ON true
       LEFT JOIN LATERAL (
@@ -320,7 +321,7 @@ clientes.get('/panel', async (c) => {
         COUNT(*)::int AS operaciones_count
       FROM clientes cl
       JOIN operaciones o ON o.cliente_id = cl.id
-        AND o.estado NOT IN ('presupuesto','enviado','cancelado')
+        AND o.estado IN ${SQL_ESTADOS_VENDIDOS}
       WHERE cl.activo = true
       GROUP BY cl.id, cl.nombre, cl.apellido, cl.razon_social
       ORDER BY monto_total DESC LIMIT 1

@@ -1,6 +1,8 @@
 import { Hono } from 'hono';
 import { db } from '../db.js';
 import { hoyAR } from '../lib/fechas.js';
+import { z } from 'zod';
+import { SQL_ESTADOS_VENDIDOS, obtenerBalance } from '../lib/informes.js';
 
 const informes = new Hono();
 
@@ -141,7 +143,8 @@ informes.get('/resumen', async (c) => {
     db.query(`
       SELECT
         COUNT(*)::int AS total_generados,
-        COUNT(*) FILTER (WHERE estado NOT IN ('presupuesto','enviado','cancelado'))::int AS aprobados,
+        COUNT(*) FILTER (WHERE estado IN ${SQL_ESTADOS_VENDIDOS})::int AS aprobados,
+        COUNT(*) FILTER (WHERE estado = 'rechazado')::int AS rechazados,
         COUNT(*) FILTER (WHERE estado = 'cancelado')::int AS cancelados,
         COUNT(*) FILTER (WHERE estado IN ('presupuesto','enviado'))::int AS en_proceso
       FROM operaciones
@@ -430,6 +433,7 @@ informes.get('/resumen', async (c) => {
     comercial: {
       total_generados: total_gen,
       aprobados,
+      rechazados:  Number(com?.rechazados ?? 0),
       cancelados:  Number(com?.cancelados ?? 0),
       en_proceso:  Number(com?.en_proceso ?? 0),
       tasa_cierre,
@@ -526,6 +530,16 @@ informes.get('/resumen', async (c) => {
       cliente_nombre: nombreCliente(r),
     })),
   });
+});
+
+/** GET /informes/balance?anio=YYYY — definiciones en lib/informes.ts (balanceDeAnio). */
+const AnioSchema = z.coerce.number().int().min(2020).max(2100);
+informes.get('/balance', async (c) => {
+  const hoy = hoyAR();
+  const raw = c.req.query('anio');
+  const parsed = AnioSchema.safeParse(raw ?? hoy.slice(0, 4));
+  if (!parsed.success) return c.json({ error: 'anio inválido (2020..2100)' }, 422);
+  return c.json(await obtenerBalance(parsed.data, hoy));
 });
 
 export default informes;

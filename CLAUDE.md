@@ -323,7 +323,7 @@ proceso). **Hono matchea en orden de registro: rutas específicas siempre antes 
 | `/oportunidades` | `/resumen`, `/plantilla/:id` antes de `/:id`; `PATCH /:id/posponer`, `/:id/estado`, `POST /:id/contactar` |
 | `/tareas` | `PATCH /:id/completar` limpia `respuesta_cliente` de la operación vinculada y sincroniza oportunidad/entrega espejo |
 | `/stock` | `/lotes` antes de `/:id` |
-| otros | `/dashboard` (`/resumen`), `/interacciones`, `/empresa`, `/usuarios`, `/transportistas`, `/estado-cuenta`, `/informes`, `/crm`, `/configuracion`, `/localidades`, `/backups` (admin), `/comentarios`, `/changelog`, `/actividad` |
+| otros | `/dashboard` (`/resumen`), `/interacciones`, `/empresa`, `/usuarios`, `/transportistas`, `/estado-cuenta`, `/informes` (`/resumen` por período; **`GET /balance?anio=YYYY`** = Balance anual de Reportes, año + año anterior, 12 meses siempre; definiciones en el comentario de `balanceDeAnio()`, `lib/informes.ts`; manual `balance`), `/crm`, `/configuracion`, `/localidades`, `/backups` (admin), `/comentarios`, `/changelog`, `/actividad` |
 
 ## Base de datos
 
@@ -348,6 +348,10 @@ SUM de `proveedor_cc_movimientos.monto`; **única fuente de la deuda**).
 Enums: `app_role`, `tipo_operacion` (`estandar|a_medida_proveedor|fabricacion_propia`),
 `estado_operacion` (`presupuesto|enviado|aprobado|en_produccion|listo|instalado|entregado|cancelado`;
 `rechazado` también existe como valor).
+
+**"Vendido" tiene UNA definición**: `ESTADOS_VENDIDOS` / `SQL_ESTADOS_VENDIDOS` en `server/src/lib/informes.ts`
+(`aprobado|en_produccion|listo|instalado|entregado`; `rechazado` y `cancelado` NO). Informes, dashboard y balance la usan;
+no volver a escribir `estado NOT IN ('presupuesto','enviado','cancelado')` (contaba los rechazados como ventas).
 
 **`operaciones`** — campos clave: `estado`, `forma_pago` (texto libre), `forma_envio`
 (`retiro_local|envio_bonificado|envio_destino|envio_empresa`), `costo_envio`, `token_acceso`
@@ -864,7 +868,7 @@ de $1,07 daban 31 centavos de IVA de más), y el neto se reparte a las líneas c
 
 ## Manuales del sistema (`/ayuda`)
 
-Seis manuales escritos **para el operador del local, no para desarrolladores**. Si se
+Siete manuales escritos **para el operador del local, no para desarrolladores**. Si se
 cambia una pantalla de alguno de estos circuitos, hay que corregir el manual en el mismo
 commit (y el resumen corto del panel lateral, `HelpDrawer.tsx`, si el tema lo tiene).
 
@@ -876,6 +880,7 @@ commit (y el resumen corto del panel lateral, `HelpDrawer.tsx`, si el tema lo ti
 | Compras | `compras` | `manualCompras.ts` |
 | Revisión integral de precios | `precios` | `manualPrecios.ts` (+ tema `precios` del HelpDrawer) |
 | Devoluciones y cambios | `devoluciones` | `manualDevoluciones.ts` (+ tema `devoluciones` del HelpDrawer) |
+| Balance anual (Reportes) | `balance` | `manualBalance.ts` (qué cuenta cada número y con qué fecha) |
 
 - `manuales.ts` es el **registro**: slug, título, ícono, `data-section` y a qué pantalla
   lleva el botón "Ir a…". Agregar un manual = un archivo de contenido + una entrada acá;

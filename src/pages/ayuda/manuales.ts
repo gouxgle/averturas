@@ -1,4 +1,4 @@
-import { FileText, MapPin, Zap, ShoppingCart, Scale, Undo2, HeartHandshake, type LucideIcon } from 'lucide-react';
+import { FileText, MapPin, Zap, ShoppingCart, Scale, Undo2, HeartHandshake, BarChart3, type LucideIcon } from 'lucide-react';
 import type { SeccionManual } from './tipos';
 import { MANUAL_PRESUPUESTOS } from './manualPresupuestos';
 import { MANUAL_VISITAS } from './manualVisitas';
@@ -7,6 +7,7 @@ import { MANUAL_COMPRAS } from './manualCompras';
 import { MANUAL_PRECIOS } from './manualPrecios';
 import { MANUAL_DEVOLUCIONES } from './manualDevoluciones';
 import { MANUAL_POSTVENTA } from './manualPostventa';
+import { MANUAL_BALANCE } from './manualBalance';
 
 export interface Manual {
   /** Va en la URL: `/ayuda/:slug` y `/imprimir/manual/:slug`. No cambiarlo sin migrar los links. */
@@ -96,6 +97,16 @@ export const MANUALES: Manual[] = [
     ruta: '/postventa',
     rutaLabel: 'Ir a Post venta',
     secciones: MANUAL_POSTVENTA,
+  },
+  {
+    slug: 'balance',
+    titulo: 'Balance anual',
+    sub: 'Qué cuenta cada número del balance del año y con qué fecha',
+    icono: BarChart3,
+    seccion: 'reportes',
+    ruta: '/reportes',
+    rutaLabel: 'Ir a Reportes',
+    secciones: MANUAL_BALANCE,
   },
 ];
 
