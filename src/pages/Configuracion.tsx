@@ -1340,21 +1340,26 @@ function UserForm({ initial, onSave, onCancel, isEdit }: {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label className={labelCls}>Nombre *</label>
-          <input required type="text" value={form.nombre} onChange={e => set('nombre', e.target.value)} className={inputCls} placeholder="Juan Pérez" />
+          <input required type="text" autoComplete="off" value={form.nombre} onChange={e => set('nombre', e.target.value)} className={inputCls} placeholder="Juan Pérez" />
         </div>
         <div>
           <label className={labelCls}>Email *</label>
-          <input required type="email" value={form.email} onChange={e => set('email', e.target.value)} className={inputCls} placeholder="juan@empresa.com" />
+          <input required type="email" autoComplete="off" value={form.email} onChange={e => set('email', e.target.value)} className={inputCls} placeholder="juan@empresa.com" />
         </div>
         <div className="relative">
           <label className={labelCls}>{isEdit ? 'Nueva contraseña (dejar vacío = no cambiar)' : 'Contraseña *'}</label>
           <input
             type={showPwd ? 'text' : 'password'}
+            // La contraseña guardada nunca se muestra (es un hash). "new-password" evita que el
+            // navegador autocomplete acá la clave guardada de quien está logueado: el ojito la
+            // revelaba y al guardar se la asignaba al usuario editado.
+            autoComplete="new-password"
+            name="nueva-contrasena-usuario"
             required={!isEdit}
             value={form.password}
             onChange={e => set('password', e.target.value)}
             className={inputCls + ' pr-9'}
-            placeholder={isEdit ? '••••••••' : 'Mínimo 6 caracteres'}
+            placeholder={isEdit ? 'Escribir solo para cambiarla' : 'Mínimo 8 caracteres'}
           />
           <button type="button" onClick={() => setShowPwd(v => !v)}
             className="absolute right-2.5 bottom-2 text-gray-600 hover:text-gray-600">
