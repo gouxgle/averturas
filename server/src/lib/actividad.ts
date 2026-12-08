@@ -3,7 +3,7 @@ import { db } from '../db.js';
 
 export type EntidadActividad = 'presupuesto' | 'recibo' | 'remito' | 'compra' | 'devolucion' | 'lista_precios' | 'servicio_tecnico';
 
-interface RegistroActividad {
+export interface RegistroActividad {
   entidad: EntidadActividad;
   entidad_id?: string | null;
   entidad_numero?: string | null;
@@ -21,13 +21,21 @@ interface RegistroActividad {
  */
 export function registrarActividad(c: Context, r: RegistroActividad): void {
   const user = c.get('user') as { id?: string; nombre?: string } | undefined;
+  registrarActividadSistema({ id: user?.id || null, nombre: user?.nombre || '' }, r);
+}
+
+/**
+ * Igual que `registrarActividad` pero sin Context: para procesos sin request (webhooks, cron).
+ * `usuario.id` null = lo hizo el sistema; `nombre` vacío se guarda como NULL.
+ */
+export function registrarActividadSistema(usuario: { id: string | null; nombre: string }, r: RegistroActividad): void {
   db.query(
     `INSERT INTO actividad_log
        (usuario_id, usuario_nombre, entidad, entidad_id, entidad_numero, accion, detalle, meta)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
     [
-      user?.id || null,
-      user?.nombre || null,
+      usuario.id || null,
+      usuario.nombre || null,
       r.entidad,
       r.entidad_id || null,
       r.entidad_numero || null,
