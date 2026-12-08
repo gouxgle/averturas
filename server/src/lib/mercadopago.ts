@@ -19,6 +19,12 @@ export function credencialesMP(): { configuradas: boolean; modo: 'prueba' | 'pro
   return { configuradas: !!t, modo, webhook_secret: !!process.env.MP_WEBHOOK_SECRET };
 }
 
+/** Lo que tiene de común el pool y un client de transacción. */
+export type Queryable = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> };
+
+/** Horas que vive una preferencia de pago (`expiration_date_to`); también el tope para reutilizar su URL. */
+export const PREFERENCIA_VIGENCIA_HORAS = 48;
+
 const redondear2 = (n: number) => Math.round(n * 100) / 100;
 
 export class MPError extends Error {
@@ -64,13 +70,27 @@ export async function crearPreferencia(p: PreferenciaInput): Promise<{ id: strin
     payment_methods: { installments: p.cuotasMax },
     statement_descriptor: 'CESAR BRITEZ',
     expires: true,
-    expiration_date_to: new Date(Date.now() + 48 * 3600_000).toISOString(),
+    expiration_date_to: new Date(Date.now() + PREFERENCIA_VIGENCIA_HORAS * 3600_000).toISOString(),
   };
   const r = await mpFetch('/checkout/preferences', { method: 'POST', body: JSON.stringify(body) }) as
     { id?: string; init_point?: string; sandbox_init_point?: string };
   const url = credencialesMP().modo === 'prueba' ? r.sandbox_init_point : r.init_point;
   if (!r.id || !url) throw new Error('Mercado Pago no devolvió la preferencia de pago');
   return { id: r.id, url };
+}
+
+/** Vence una preferencia ya creada (best-effort: nunca lanza; si MP falla, la preferencia sigue viva hasta su vencimiento). */
+export async function vencerPreferencia(id: string): Promise<boolean> {
+  try {
+    await mpFetch(`/checkout/preferences/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ expires: true, expiration_date_to: new Date().toISOString() }),
+    });
+    return true;
+  } catch (err) {
+    console.error('[mp] vencer preferencia:', err instanceof Error ? err.message : err);
+    return false;
+  }
 }
 
 export interface PagoMP {
@@ -120,11 +140,10 @@ export interface OpcionesPago {
 }
 
 /** Montos que se le ofrecen al cliente. SIEMPRE se calculan en el servidor. */
-export async function calcularOpciones(operacionId: string): Promise<OpcionesPago> {
-  const [{ rows: [cob] }, { rows: [emp] }] = await Promise.all([
-    db.query(`SELECT saldo, cobrado FROM operacion_cobranza WHERE operacion_id = $1`, [operacionId]),
-    db.query(`SELECT mp_sena_pct, mp_cuotas_max FROM empresa ORDER BY updated_at DESC LIMIT 1`),
-  ]);
+export async function calcularOpciones(operacionId: string, q: Queryable = db): Promise<OpcionesPago> {
+  // En secuencia: un client de transacción no admite consultas en paralelo.
+  const { rows: [cob] } = await q.query(`SELECT saldo, cobrado FROM operacion_cobranza WHERE operacion_id = $1`, [operacionId]);
+  const { rows: [emp] } = await q.query(`SELECT mp_sena_pct, mp_cuotas_max FROM empresa ORDER BY updated_at DESC LIMIT 1`);
   const saldo = Number(cob?.saldo ?? 0);
   const cobrado = Number(cob?.cobrado ?? 0);
   const pct = Number(emp?.mp_sena_pct ?? 50);
@@ -159,7 +178,7 @@ const ESTADO_SEGUN_MP: Record<string, string> = {
   charged_back: 'contracargo',
 };
 
-type Q = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> };
+type Q = Queryable;
 
 /** Tarea interna de prioridad alta, deduplicada: un reenvío del webhook no crea otra igual (misma descripción y notas, sin completar). */
 async function tareaInternaMP(q: Q, descripcion: string, notas: string): Promise<void> {

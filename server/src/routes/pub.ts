@@ -4,7 +4,7 @@ import { nombreItem } from '../lib/nombreItem.js';
 import { db } from '../db.js';
 import { agendarRecotizacion } from '../lib/tareas.js';
 import {
-  calcularOpciones, pagoOnlineActivo, crearPreferencia, procesarPago, validarFirmaWebhook, MPError,
+  calcularOpciones, pagoOnlineActivo, crearPreferencia, vencerPreferencia, PREFERENCIA_VIGENCIA_HORAS, procesarPago, validarFirmaWebhook, MPError,
 } from '../lib/mercadopago.js';
 import {
   sendProformaAceptada, sendProformaRechazada,
@@ -273,16 +273,25 @@ pub.post('/presupuesto/:token/pagar', async (c) => {
   try {
     await client.query('BEGIN');
     await client.query(`SELECT id FROM operaciones WHERE id = $1 FOR UPDATE`, [rev.operacion_id]);
-    const op = await calcularOpciones(rev.operacion_id);
+    const op = await calcularOpciones(rev.operacion_id, client);
     if (op.saldo <= 0.01) { await client.query('ROLLBACK'); return c.json({ error: 'No hay saldo pendiente de pago' }, 409); }
     const monto = tipo === 'sena' ? op.sena_monto : op.total_monto;
     if (monto == null || monto <= 0) { await client.query('ROLLBACK'); return c.json({ error: 'La seña ya está cubierta: podés pagar el saldo' }, 409); }
+    // Se reutiliza mientras la preferencia siga vigente y el monto sea el mismo.
     const { rows: [previo] } = await client.query(`
       SELECT mp_url FROM pagos_online
       WHERE operacion_id = $1 AND tipo = $2 AND monto = $3 AND estado IN ('pendiente','en_proceso')
-        AND mp_url IS NOT NULL AND created_at > now() - interval '30 minutes'
-      ORDER BY created_at DESC LIMIT 1`, [rev.operacion_id, tipo, monto]);
+        AND mp_url IS NOT NULL AND created_at > now() - make_interval(hours => $4::int)
+      ORDER BY created_at DESC LIMIT 1`, [rev.operacion_id, tipo, monto, PREFERENCIA_VIGENCIA_HORAS]);
     if (previo) { await client.query('COMMIT'); return c.json({ url: previo.mp_url }); }
+    // Las pendientes anteriores ya no sirven (cambió el saldo o el tipo): se vencen en MP (best-effort) y se cancelan.
+    const { rows: viejas } = await client.query(`
+      SELECT id, mp_preference_id FROM pagos_online
+      WHERE operacion_id = $1 AND estado = 'pendiente' ORDER BY created_at`, [rev.operacion_id]);
+    for (const v of viejas) {
+      if (v.mp_preference_id) await vencerPreferencia(v.mp_preference_id);
+      await client.query(`UPDATE pagos_online SET estado = 'cancelado', updated_at = now() WHERE id = $1`, [v.id]);
+    }
     const { rows: [pago] } = await client.query(`
       INSERT INTO pagos_online (operacion_id, revision_id, tipo, monto) VALUES ($1,$2,$3,$4) RETURNING id`,
       [rev.operacion_id, rev.revision_id, tipo, monto]);

@@ -13,6 +13,7 @@ describe.skipIf(!process.env.DATABASE_URL)('pagos online Mercado Pago', () => {
   let fake: Server;
   const preferencias: Record<string, unknown>[] = [];
   const pagosMP: Record<string, Record<string, unknown>> = {};
+  const putsPref: { id: string; body: Record<string, unknown> }[] = [];
   const envPrevio = { ...process.env };
   const extraOps: string[] = [];
   let cli = '', prod = '', opA = '', opB = '', tokA = '';
@@ -45,6 +46,10 @@ describe.skipIf(!process.env.DATABASE_URL)('pagos online Mercado Pago', () => {
     mp.post('/checkout/preferences', async (c) => {
       preferencias.push(await c.req.json());
       return c.json({ id: `pref-${preferencias.length}`, init_point: 'https://mp.test/prod', sandbox_init_point: 'https://mp.test/sandbox' });
+    });
+    mp.put('/checkout/preferences/:id', async (c) => {
+      putsPref.push({ id: c.req.param('id'), body: await c.req.json() });
+      return c.json({ id: c.req.param('id') });
     });
     mp.get('/v1/payments/:id', (c) => {
       const p = pagosMP[c.req.param('id')];
@@ -321,4 +326,41 @@ describe.skipIf(!process.env.DATABASE_URL)('pagos online Mercado Pago', () => {
     expect((await recibosDe(id)).length).toBe(1);
     expect(await tareasDe(id, 'MUY IMPORTANTE · Mercado Pago cobró dos veces%')).toBe(1);
   });
+
+  it('POST /pagar reutiliza un pendiente de hace 2 h con el mismo monto (la preferencia dura 48 h)', async () => {
+    const { id, tok } = await nuevaOp();
+    const r1 = await post(`/pub/presupuesto/${tok}/pagar`, { tipo: 'total' });
+    await db.query(`UPDATE pagos_online SET created_at = now() - interval '2 hours' WHERE operacion_id = $1`, [id]);
+    const r2 = await post(`/pub/presupuesto/${tok}/pagar`, { tipo: 'total' });
+    expect(await r2.json()).toEqual(await r1.json());
+    expect((await db.query(`SELECT count(*)::int c FROM pagos_online WHERE operacion_id = $1`, [id])).rows[0].c).toBe(1);
+    // Pasadas las 48 h ya no se reutiliza
+    await db.query(`UPDATE pagos_online SET created_at = now() - interval '49 hours' WHERE operacion_id = $1`, [id]);
+    await post(`/pub/presupuesto/${tok}/pagar`, { tipo: 'total' });
+    expect((await db.query(`SELECT count(*)::int c FROM pagos_online WHERE operacion_id = $1`, [id])).rows[0].c).toBe(2);
+  });
+
+  it('POST /pagar con monto distinto: vence la preferencia anterior en MP, la cancela y crea una nueva', async () => {
+    const { id, tok } = await nuevaOp();
+    expect((await post(`/pub/presupuesto/${tok}/pagar`, { tipo: 'total' })).status).toBe(200);
+    const vieja = await pagoDeTipo(id, 'total');
+    await reciboDirecto(id, 30000, 900 + extraOps.length); // el saldo baja a 70000
+    putsPref.length = 0;
+    const r = await post(`/pub/presupuesto/${tok}/pagar`, { tipo: 'total' });
+    expect(r.status).toBe(200);
+    expect(putsPref.map(p => p.id)).toEqual([vieja.mp_preference_id]);
+    expect(putsPref[0].body).toMatchObject({ expires: true });
+    expect(typeof putsPref[0].body.expiration_date_to).toBe('string');
+    expect((await pagoRow(vieja.id)).estado).toBe('cancelado');
+    const { rows } = await db.query(`SELECT monto, estado FROM pagos_online WHERE operacion_id = $1 AND estado = 'pendiente'`, [id]);
+    expect(rows.length).toBe(1);
+    expect(Number(rows[0].monto)).toBe(70000);
+  });
+
+  it('12 POST /pagar en paralelo sobre operaciones distintas terminan todos (sin agotar el pool)', async () => {
+    const ops = [];
+    for (let i = 0; i < 12; i++) ops.push(await nuevaOp());
+    const res = await Promise.all(ops.map(o => post(`/pub/presupuesto/${o.tok}/pagar`, { tipo: 'sena' })));
+    expect(res.map(r => r.status)).toEqual(Array(12).fill(200));
+  }, 20000);
 });
