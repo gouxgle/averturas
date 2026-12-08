@@ -79,7 +79,9 @@ export function VisitaEnSitio({ servicio: s, onClose, onTerminada }: {
   });
 
   async function confirmar(conFirma: boolean) {
-    if (!firmaOk || !resultado) return;
+    // Con firma: quién firma + conformidad. Sin firma (cliente ausente): alcanza con el motivo y un DNI válido si se cargó.
+    if (!resultado) return;
+    if (conFirma ? !firmaOk : (!motivoFinal || !dniEsValido(dni))) return;
     setEnviando(true);
     try {
       let url = firmaUrl;

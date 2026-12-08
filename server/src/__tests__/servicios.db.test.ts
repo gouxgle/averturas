@@ -339,5 +339,25 @@ describe.skipIf(!process.env.DATABASE_URL)('servicios técnicos', () => {
     expect(i3).toMatchObject({ firma_url: null, sin_firma_motivo: 'El titular no estaba' });
     expect(i3.firmada_at).toBeTruthy();
     expect((await req('GET', `/servicios-tecnicos/${id3}`)).json.estado).toBe('pendiente_repuesto');
+
+    // Sin firma y sin nombre: alcanza con el motivo
+    const id4 = await nuevo();
+    const s4 = await req('POST', `/servicios-tecnicos/${id4}/intervenciones/en-sitio`,
+      { visita: { ...base, tareas: [{ texto: 'Ajuste de hojas' }] },
+        firma: { conformidad: 'conforme', sin_firma_motivo: 'Nadie en el domicilio' } });
+    expect(s4.status).toBe(201);
+
+    // Horarios: salida antes de la llegada → 400; en sitio la salida la fija el servidor y una llegada futura se descarta
+    expect((await req('POST', `/servicios-tecnicos/${id4}/intervenciones`,
+      { ...base, tareas: [{ texto: 'x' }], hora_inicio: '2026-12-01T12:00:00-03:00', hora_fin: '2026-12-01T11:00:00-03:00' })).status).toBe(400);
+    const id5 = await nuevo();
+    const futuro = new Date(Date.now() + 3600_000).toISOString();
+    const s5 = await req('POST', `/servicios-tecnicos/${id5}/intervenciones/en-sitio`,
+      { visita: { ...base, tareas: [{ texto: 'Ajuste de hojas' }], hora_inicio: futuro },
+        firma: { conformidad: 'conforme', sin_firma_motivo: 'Nadie en el domicilio' } });
+    expect(s5.status).toBe(201);
+    const { rows: [i5] } = await db.query(`SELECT hora_inicio, hora_fin FROM servicio_intervenciones WHERE id = $1`, [s5.json.id]);
+    expect(i5.hora_inicio).toBeNull();
+    expect(Math.abs(new Date(i5.hora_fin).getTime() - Date.now())).toBeLessThan(60_000);
   });
 });

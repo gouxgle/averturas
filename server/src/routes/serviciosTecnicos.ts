@@ -482,7 +482,9 @@ const IntervencionSchema = z.object({
   con_cargo: z.boolean(),
   resultado: z.enum(['resuelto', 'nueva_visita', 'pendiente_repuesto']),
 }).refine(b => (b.trabajo_detalle?.length ?? 0) >= 3 || b.tareas.length > 0,
-  { message: 'Contá qué trabajo se hizo o tildá al menos una tarea', path: ['trabajo_detalle'] });
+  { message: 'Contá qué trabajo se hizo o tildá al menos una tarea', path: ['trabajo_detalle'] })
+  .refine(b => !b.hora_inicio || !b.hora_fin || new Date(b.hora_fin) >= new Date(b.hora_inicio),
+    { message: 'La hora de salida no puede ser anterior a la de llegada', path: ['hora_fin'] });
 type IntervencionBody = z.infer<typeof IntervencionSchema>;
 
 /** El detalle del trabajo: lo escrito o, si solo se tildaron tareas, las tareas unidas. */
@@ -700,7 +702,11 @@ serviciosTecnicos.post('/:id/intervenciones/en-sitio', async (c) => {
   if (!uuid.safeParse(id).success) return c.json({ error: 'Id inválido' }, 422);
   const body = await validateBody(c, EnSitioSchema);
   if (body instanceof Response) return body;
-  const visita = { ...body.visita, hora_fin: body.visita.hora_fin ?? new Date().toISOString() };
+  // La salida la fija el servidor (no el reloj del celular). La llegada solo si es coherente: entre 24 h antes y ahora.
+  const ahora = new Date();
+  const ini = body.visita.hora_inicio ? new Date(body.visita.hora_inicio) : null;
+  const iniOk = ini && ini.getTime() <= ahora.getTime() && ahora.getTime() - ini.getTime() <= 24 * 3600_000;
+  const visita = { ...body.visita, hora_inicio: iniOk ? ini!.toISOString() : null, hora_fin: ahora.toISOString() };
   const client = await db.connect();
   try {
     await client.query('BEGIN');

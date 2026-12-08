@@ -37,7 +37,7 @@ export function FirmaServicio({ servicioId, numero, cliente, visita, onClose, on
   const listo = nombre.trim().length >= 2 && dniValido && (conformidad === 'conforme' || obs.trim().length > 0);
 
   async function confirmar(conFirma: boolean) {
-    if (!listo) return;
+    if (conFirma ? !listo : (!motivoFinal || !dniValido)) return;
     setEnviando(true);
     try {
       let url = firmaUrl;
