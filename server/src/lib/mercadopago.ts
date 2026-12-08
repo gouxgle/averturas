@@ -143,7 +143,9 @@ export async function calcularOpciones(operacionId: string): Promise<OpcionesPag
 
 /** Config de empresa + credenciales: ¿se puede cobrar online? */
 export async function pagoOnlineActivo(): Promise<boolean> {
-  if (!credencialesMP().configuradas) return false;
+  // Sin la clave del webhook MP cobraría pero el aviso daría 401: exigimos ambas credenciales.
+  const cred = credencialesMP();
+  if (!cred.configuradas || !cred.webhook_secret) return false;
   const { rows: [e] } = await db.query(`SELECT mp_habilitado FROM empresa ORDER BY updated_at DESC LIMIT 1`);
   return !!e?.mp_habilitado;
 }
@@ -156,6 +158,17 @@ const ESTADO_SEGUN_MP: Record<string, string> = {
   refunded: 'reembolsado',
   charged_back: 'contracargo',
 };
+
+type Q = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> };
+
+/** Tarea interna de prioridad alta, deduplicada: un reenvío del webhook no crea otra igual (misma descripción y notas, sin completar). */
+async function tareaInternaMP(q: Q, descripcion: string, notas: string): Promise<void> {
+  await q.query(`
+    INSERT INTO tareas (ambito, categoria, prioridad, tipo_accion, vencimiento, descripcion, notas, created_by)
+    SELECT 'interna', 'otro', 'alta', 'nota', CURRENT_DATE, $1::text, $2::text, NULL
+    WHERE NOT EXISTS (SELECT 1 FROM tareas WHERE ambito = 'interna' AND descripcion = $1::text AND notas = $2::text AND completada = false)`,
+    [descripcion, notas]);
+}
 
 export interface ResultadoProceso { estado: string | null; pagoId: string | null; operacionId: string | null }
 
@@ -200,17 +213,15 @@ export async function procesarPago(paymentId: string | number, opts?: { operacio
     let aprobadoAt = pago.aprobado_at;
     let notif = pago.notif_leida;
     let actualizar = true;
+    let excedente: number | null = pago.datos?.excedente ?? null; // se conserva si el webhook se reenvía
 
     if (otroPago && (pago.estado === 'aprobado' || pago.estado === 'reembolsado' || pago.estado === 'contracargo')) {
       // Ya hay un pago aprobado para esta preferencia. Un segundo pago aprobado sería un cobro doble.
       actualizar = false;
       if (nuevo === 'aprobado') {
-        await client.query(`
-          INSERT INTO tareas (ambito, categoria, prioridad, tipo_accion, vencimiento, descripcion, notas, created_by)
-          VALUES ('interna', 'otro', 'alta', 'nota', CURRENT_DATE, $1, $2, NULL)`, [
+        await tareaInternaMP(client,
           `MUY IMPORTANTE · Mercado Pago cobró dos veces la misma seña/pago de ${op?.numero}: revisar y devolver uno`,
-          `Pagos de Mercado Pago ${pago.mp_payment_id} y ${mpId} para la misma preferencia. Solo el primero generó recibo.`,
-        ]);
+          `Pagos de Mercado Pago ${pago.mp_payment_id} y ${mpId} para la misma preferencia. Solo el primero generó recibo.`);
       }
     } else if (otroPago && ['rechazado', 'cancelado'].includes(nuevo) && pago.estado === 'en_proceso') {
       actualizar = false; // un intento viejo rechazado no pisa al que está en curso
@@ -224,19 +235,27 @@ export async function procesarPago(paymentId: string | number, opts?: { operacio
             const { rows: [rec] } = pago.recibo_id
               ? await client.query(`SELECT numero FROM recibos WHERE id = $1`, [pago.recibo_id])
               : { rows: [] as { numero: string }[] };
-            await client.query(`
-              INSERT INTO tareas (ambito, categoria, prioridad, tipo_accion, vencimiento, descripcion, notas, created_by)
-              VALUES ('interna', 'otro', 'alta', 'nota', CURRENT_DATE, $1, $2, NULL)`, [
+            await tareaInternaMP(client,
               `MUY IMPORTANTE · Mercado Pago ${nuevo === 'reembolsado' ? 'devolvió' : 'hizo un contracargo de'} el pago de ${op?.numero} (recibo ${rec?.numero ?? 's/n'}): revisar`,
               `Mercado Pago pasó el pago ${mpId} a "${mp.status}". El recibo ${rec?.numero ?? ''} NO se anuló solo: ` +
-                `si corresponde, anulalo desde Recibos y registrá la devolución del dinero.`,
-            ]);
+                `si corresponde, anulalo desde Recibos y registrá la devolución del dinero.`);
           }
         }
         // aprobado + cualquier otro estado: no se degrada
       } else if (nuevo === 'aprobado') {
         estado = 'aprobado'; aprobadoAt = aprobadoAt ?? new Date(); notif = false;
         if (!recibo_id) {
+          // Saldo ANTES del recibo (con la operación bloqueada: serializa contra otros pagos de la misma operación).
+          await client.query(`SELECT id FROM operaciones WHERE id = $1 FOR UPDATE`, [pago.operacion_id]);
+          const { rows: [cob] } = await client.query(
+            `SELECT saldo FROM operacion_cobranza WHERE operacion_id = $1`, [pago.operacion_id]);
+          const saldoActual = Number(cob?.saldo ?? 0);
+          if (monto > saldoActual + 0.01) {
+            excedente = redondear2(monto - Math.max(saldoActual, 0));
+            await tareaInternaMP(client,
+              `MUY IMPORTANTE · Pago online de ${op.numero} excede el saldo por $${excedente.toLocaleString('es-AR')}: devolver desde Mercado Pago o dejar a favor del cliente`,
+              `Mercado Pago cobró $${monto.toLocaleString('es-AR')} (pago ${mpId}) y el saldo era $${saldoActual.toLocaleString('es-AR')}. El recibo se creó por el total cobrado.`);
+          }
           const tipoTxt = pago.tipo === 'sena' ? 'Seña' : 'Pago total';
           const { recibo } = await crearRecibo(client, {
             cliente_id: op.cliente_id,
@@ -268,7 +287,7 @@ export async function procesarPago(paymentId: string | number, opts?: { operacio
           aprobado_at = $13, notif_leida = $14, updated_at = now()
         WHERE id = $1`, [
         pago.id, estado, mpId, mp.status, mp.status_detail ?? null, medio, mp.installments ?? null,
-        monto || null, neto ?? null, comision || null, JSON.stringify(mp), recibo_id, aprobadoAt, notif,
+        monto || null, neto ?? null, comision || null, JSON.stringify(excedente != null ? { ...mp, excedente } : mp), recibo_id, aprobadoAt, notif,
       ]);
     }
     await client.query('COMMIT');

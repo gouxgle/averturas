@@ -32,6 +32,12 @@ const ConfigSchema = z.object({
 mercadopago.put('/config', async (c) => {
   const b = await validateBody(c, ConfigSchema);
   if (b instanceof Response) return b;
+  if (b.habilitado) {
+    const cred = credencialesMP();
+    if (!cred.configuradas || !cred.webhook_secret) {
+      return c.json({ error: 'Faltan credenciales en el servidor (' + [!cred.configuradas && 'token de acceso', !cred.webhook_secret && 'clave del webhook'].filter(Boolean).join(' y ') + '): no se puede activar el pago online' }, 409);
+    }
+  }
   const { rowCount } = await db.query(`
     UPDATE empresa SET mp_habilitado = $1, mp_sena_pct = $2, mp_cuotas_max = $3, mp_enviar_recibo = $4, updated_at = now()
     WHERE id = (SELECT id FROM empresa ORDER BY updated_at DESC LIMIT 1)`,

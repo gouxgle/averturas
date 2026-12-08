@@ -267,24 +267,43 @@ pub.post('/presupuesto/:token/pagar', async (c) => {
   if (!parsed.success) return c.json({ error: 'Elegí si querés señar o pagar el total' }, 400);
   const { tipo } = parsed.data;
 
-  const op = await calcularOpciones(rev.operacion_id);
-  if (op.saldo <= 0.01) return c.json({ error: 'No hay saldo pendiente de pago' }, 409);
-  const monto = tipo === 'sena' ? op.sena_monto : op.total_monto;
-  if (monto == null || monto <= 0) return c.json({ error: 'La seña ya está cubierta: podés pagar el saldo' }, 409);
-
-  const { rows: [pago] } = await db.query(`
-    INSERT INTO pagos_online (operacion_id, revision_id, tipo, monto) VALUES ($1,$2,$3,$4) RETURNING id`,
-    [rev.operacion_id, rev.revision_id, tipo, monto]);
+  // Una transacción por operación (la preferencia se crea DENTRO, con la operación bloqueada): dos pestañas
+  // simultáneas no crean dos preferencias por el mismo saldo; la segunda reutiliza la URL de la primera.
+  const client = await db.connect();
   try {
-    const pref = await crearPreferencia({
-      pagoId: pago.id, operacionNumero: rev.numero, tipo, monto, cuotasMax: op.cuotas_max, tokenRevision: rev.token,
-    });
-    await db.query(`UPDATE pagos_online SET mp_preference_id = $2, updated_at = now() WHERE id = $1`, [pago.id, pref.id]);
-    return c.json({ url: pref.url });
+    await client.query('BEGIN');
+    await client.query(`SELECT id FROM operaciones WHERE id = $1 FOR UPDATE`, [rev.operacion_id]);
+    const op = await calcularOpciones(rev.operacion_id);
+    if (op.saldo <= 0.01) { await client.query('ROLLBACK'); return c.json({ error: 'No hay saldo pendiente de pago' }, 409); }
+    const monto = tipo === 'sena' ? op.sena_monto : op.total_monto;
+    if (monto == null || monto <= 0) { await client.query('ROLLBACK'); return c.json({ error: 'La seña ya está cubierta: podés pagar el saldo' }, 409); }
+    const { rows: [previo] } = await client.query(`
+      SELECT mp_url FROM pagos_online
+      WHERE operacion_id = $1 AND tipo = $2 AND monto = $3 AND estado IN ('pendiente','en_proceso')
+        AND mp_url IS NOT NULL AND created_at > now() - interval '30 minutes'
+      ORDER BY created_at DESC LIMIT 1`, [rev.operacion_id, tipo, monto]);
+    if (previo) { await client.query('COMMIT'); return c.json({ url: previo.mp_url }); }
+    const { rows: [pago] } = await client.query(`
+      INSERT INTO pagos_online (operacion_id, revision_id, tipo, monto) VALUES ($1,$2,$3,$4) RETURNING id`,
+      [rev.operacion_id, rev.revision_id, tipo, monto]);
+    try {
+      const pref = await crearPreferencia({
+        pagoId: pago.id, operacionNumero: rev.numero, tipo, monto, cuotasMax: op.cuotas_max, tokenRevision: rev.token,
+      });
+      await client.query(`UPDATE pagos_online SET mp_preference_id = $2, mp_url = $3, updated_at = now() WHERE id = $1`, [pago.id, pref.id, pref.url]);
+      await client.query('COMMIT');
+      return c.json({ url: pref.url });
+    } catch (err) {
+      console.error('[pub] crear preferencia MP:', err instanceof Error ? err.message : err);
+      await client.query(`UPDATE pagos_online SET estado = 'cancelado', updated_at = now() WHERE id = $1`, [pago.id]);
+      await client.query('COMMIT');
+      return c.json({ error: 'No pudimos iniciar el pago. Probá de nuevo en unos minutos.' }, 502);
+    }
   } catch (err) {
-    console.error('[pub] crear preferencia MP:', err instanceof Error ? err.message : err);
-    await db.query(`UPDATE pagos_online SET estado = 'cancelado', updated_at = now() WHERE id = $1`, [pago.id]);
-    return c.json({ error: 'No pudimos iniciar el pago. Probá de nuevo en unos minutos.' }, 502);
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
   }
 });
 

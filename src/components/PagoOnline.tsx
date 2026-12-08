@@ -20,7 +20,7 @@ function AvisoRetorno({ aviso }: { aviso: AvisoPago }) {
   );
   if (aviso === 'ok') return (
     <div role="status" className="flex items-start gap-2 rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2.5 text-sm text-emerald-800 text-left font-medium">
-      <CheckCircle2 size={16} className="shrink-0 mt-0.5" /> ¡Pago recibido! Te enviamos el recibo por WhatsApp.
+      <CheckCircle2 size={16} className="shrink-0 mt-0.5" /> ¡Pago recibido! Ya quedó registrado en tu proforma.
     </div>
   );
   return (

@@ -14,6 +14,7 @@ describe.skipIf(!process.env.DATABASE_URL)('pagos online Mercado Pago', () => {
   const preferencias: Record<string, unknown>[] = [];
   const pagosMP: Record<string, Record<string, unknown>> = {};
   const envPrevio = { ...process.env };
+  const extraOps: string[] = [];
   let cli = '', prod = '', opA = '', opB = '', tokA = '';
   let empresaPrevia: Record<string, unknown> | null = null;
   const SECRETO = 'secreto-test';
@@ -81,12 +82,14 @@ describe.skipIf(!process.env.DATABASE_URL)('pagos online Mercado Pago', () => {
 
   afterAll(async () => {
     await new Promise(r => setTimeout(r, 300)); // actividad_log se escribe sin esperar
-    const ops = [opA, opB];
+    const ops = [opA, opB, ...extraOps];
     const { rows: recs } = await db.query(`SELECT id FROM recibos WHERE cliente_id = $1`, [cli]);
     await db.query(`DELETE FROM actividad_log WHERE entidad_id = ANY($1::uuid[])`, [recs.map(r => r.id)]);
     await db.query(`DELETE FROM pagos_online WHERE operacion_id = ANY($1::uuid[])`, [ops]);
     await db.query(`DELETE FROM tareas WHERE ambito = 'interna' AND descripcion LIKE 'MUY IMPORTANTE · Mercado Pago%' AND created_at > now() - interval '1 hour'
                       AND (descripcion LIKE '%' || (SELECT numero FROM operaciones WHERE id = $1) || '%')`, [opA]);
+    await db.query(`DELETE FROM tareas WHERE ambito = 'interna' AND created_at > now() - interval '1 hour'
+                      AND EXISTS (SELECT 1 FROM operaciones o WHERE o.id = ANY($1::uuid[]) AND tareas.descripcion LIKE '%' || o.numero || '%')`, [extraOps]);
     await db.query(`DELETE FROM tareas WHERE cliente_id = $1`, [cli]);
     await db.query(`DELETE FROM stock_movimientos WHERE producto_id = $1`, [prod]);
     await db.query(`DELETE FROM recibos WHERE cliente_id = $1`, [cli]);
@@ -251,5 +254,71 @@ describe.skipIf(!process.env.DATABASE_URL)('pagos online Mercado Pago', () => {
     const mal = await app.request('/mercadopago/config', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ habilitado: true, sena_pct: 0, cuotas_max: 3, enviar_recibo_whatsapp: true }) });
     expect(mal.status).toBe(400);
+  });
+
+  const nuevaOp = async () => {
+    const id = (await db.query(
+      `INSERT INTO operaciones (tipo, cliente_id, estado, fecha_validez, precio_total) VALUES ('estandar',$1,'aprobado',CURRENT_DATE,100000) RETURNING id`, [cli])).rows[0].id as string;
+    extraOps.push(id);
+    const tok = (await db.query(
+      `INSERT INTO operacion_revisiones (operacion_id, revision, snapshot, contenido_hash) VALUES ($1,1,'{}'::jsonb,'x') RETURNING token`, [id])).rows[0].token as string;
+    return { id, tok };
+  };
+  const tareasDe = async (op: string, like: string) => (await db.query(
+    `SELECT count(*)::int c FROM tareas WHERE ambito='interna' AND descripcion LIKE $2 AND descripcion LIKE '%' || (SELECT numero FROM operaciones WHERE id=$1) || '%'`, [op, like])).rows[0].c as number;
+
+  it('sin MP_WEBHOOK_SECRET: pago_online null, POST /pagar 503 y PUT config habilitado 409', async () => {
+    const sec = process.env.MP_WEBHOOK_SECRET;
+    delete process.env.MP_WEBHOOK_SECRET;
+    try {
+      expect(((await (await app.request(`/pub/presupuesto/${tokA}`)).json()) as { pago_online: unknown }).pago_online).toBeNull();
+      expect((await post(`/pub/presupuesto/${tokA}/pagar`, { tipo: 'sena' })).status).toBe(503);
+      const put = await app.request('/mercadopago/config', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ habilitado: true, sena_pct: 50, cuotas_max: 3, enviar_recibo_whatsapp: false }) });
+      expect(put.status).toBe(409);
+    } finally { process.env.MP_WEBHOOK_SECRET = sec; }
+  });
+
+  it('dos POST /pagar total seguidos: misma URL y un solo pago pendiente', async () => {
+    const { id, tok } = await nuevaOp();
+    const r1 = await post(`/pub/presupuesto/${tok}/pagar`, { tipo: 'total' });
+    const r2 = await post(`/pub/presupuesto/${tok}/pagar`, { tipo: 'total' });
+    expect(r1.status).toBe(200); expect(r2.status).toBe(200);
+    expect(await r2.json()).toEqual(await r1.json());
+    const { rows } = await db.query(`SELECT estado, mp_url FROM pagos_online WHERE operacion_id = $1`, [id]);
+    expect(rows.length).toBe(1);
+    expect(rows[0].estado).toBe('pendiente');
+    // Simultáneos: tampoco se duplica
+    const n = await nuevaOp();
+    await Promise.all([1, 2, 3].map(() => post(`/pub/presupuesto/${n.tok}/pagar`, { tipo: 'total' })));
+    expect((await db.query(`SELECT count(*)::int c FROM pagos_online WHERE operacion_id = $1`, [n.id])).rows[0].c).toBe(1);
+  });
+
+  it('pago aprobado mayor al saldo: crea el recibo, marca el excedente y deja una sola tarea aunque se reenvíe', async () => {
+    const { id, tok } = await nuevaOp();
+    await post(`/pub/presupuesto/${tok}/pagar`, { tipo: 'total' });
+    const pago = await pagoDeTipo(id, 'total');
+    pagosMP['9101'] = { id: 9101, status: 'approved', external_reference: pago.id, transaction_amount: 120000 };
+    expect((await webhook('9101')).status).toBe(200);
+    expect((await webhook('9101')).status).toBe(200);
+    const recs = await recibosDe(id);
+    expect(recs.length).toBe(1);
+    expect(Number(recs[0].monto_total)).toBe(120000);
+    const pr = await pagoRow(pago.id);
+    expect(Number(pr.datos.excedente)).toBe(20000);
+    expect(await tareasDe(id, 'MUY IMPORTANTE · Pago online de%excede el saldo%')).toBe(1);
+  });
+
+  it('cobro doble reenviado dos veces: una sola tarea', async () => {
+    const { id, tok } = await nuevaOp();
+    await post(`/pub/presupuesto/${tok}/pagar`, { tipo: 'total' });
+    const pago = await pagoDeTipo(id, 'total');
+    pagosMP['9111'] = { id: 9111, status: 'approved', external_reference: pago.id, transaction_amount: 100000 };
+    pagosMP['9112'] = { id: 9112, status: 'approved', external_reference: pago.id, transaction_amount: 100000 };
+    await webhook('9111');
+    await webhook('9112');
+    await webhook('9112');
+    expect((await recibosDe(id)).length).toBe(1);
+    expect(await tareasDe(id, 'MUY IMPORTANTE · Mercado Pago cobró dos veces%')).toBe(1);
   });
 });

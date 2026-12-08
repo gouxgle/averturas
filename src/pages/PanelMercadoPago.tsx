@@ -104,13 +104,13 @@ export function PanelMercadoPago() {
         {faltan && (
           <div className="flex items-start gap-2 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800">
             <AlertTriangle size={14} className="shrink-0 mt-0.5" />
-            <span>Faltan las credenciales: las carga el técnico en el servidor.</span>
+            <span>Falta{!cred.configuradas && !cred.webhook_secret ? 'n' : ''} {[!cred.configuradas && 'el token de acceso', !cred.webhook_secret && 'la clave del webhook'].filter(Boolean).join(' y ')}: {!cred.configuradas && !cred.webhook_secret ? 'las carga' : 'lo carga'} el técnico en el servidor. Sin ambas no se puede activar el pago online.</span>
           </div>
         )}
       </div>
 
       <div className="rounded-xl border border-gray-200 p-3 sm:p-4 space-y-1">
-        <Switch checked={habilitado} onChange={setHabilitado} disabled={!cred.configuradas}
+        <Switch checked={habilitado} onChange={setHabilitado} disabled={!cred.configuradas || !cred.webhook_secret}
           label="Ofrecer pago online en las proformas aprobadas"
           desc="El cliente ve los botones de Mercado Pago después de aprobar la proforma." />
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 py-2">

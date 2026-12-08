@@ -127,6 +127,11 @@ Comportamientos a saber:
 - La notificación de prueba del panel de MP (id inexistente) responde 200 para que MP no reintente para siempre.
 - Si MP falla al crear la preferencia, el intento queda `cancelado` y el cliente ve el error (502).
 - La comisión guardada es lo que paga el negocio (`fee_details` con `fee_payer` ≠ `payer`), incluido el costo de las cuotas.
+- **Ambas credenciales son obligatorias**: `pagoOnlineActivo()` exige `MP_ACCESS_TOKEN` y `MP_WEBHOOK_SECRET` (sin la clave, MP cobraría y el aviso daría 401). El switch del panel queda deshabilitado si falta alguna y `PUT /mercadopago/config` con `habilitado=true` responde 409.
+- **Pagos simultáneos**: `POST /pagar` bloquea la operación (`FOR UPDATE`) y crea la preferencia dentro de la transacción. Si ya hay un pago `pendiente`/`en_proceso` de la misma operación, tipo y monto creado hace menos de 30 min, devuelve la misma URL (`pagos_online.mp_url`, migración `20261208000002`).
+- **Excedente**: al acreditar, `procesarPago` lee el saldo antes de crear el recibo. Si lo cobrado lo supera, el recibo se crea igual (la plata ya entró), `pagos_online.datos.excedente` guarda la diferencia y queda una tarea alta "Pago online de OP-x excede el saldo…" para devolver o dejar a favor.
+- **Tareas sin duplicar**: las tareas internas de MP (cobro doble, devolución, contracargo, excedente) no se crean si ya hay una no completada con la misma descripción y notas (que incluyen el id del pago): reenviar el webhook no las repite.
+- El mensaje de éxito al volver de MP es neutral ("Ya quedó registrado en tu proforma"): no promete WhatsApp, que puede estar apagado o el cliente no tener teléfono.
 - **Al activarlo**: cargar el changelog para los usuarios (`npm run changelog:add`), no se cargó a propósito mientras está apagado.
 
 ## Pendientes menores
