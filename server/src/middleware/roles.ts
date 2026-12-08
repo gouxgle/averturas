@@ -33,6 +33,7 @@ export const SOLO_ADMIN: Regla[] = [
   { metodos: ESCRIBIR,                  path: '/configuracion/**' },
   { metodos: ESCRIBIR,                  path: '/usuarios/**' },
   { metodos: ESCRIBIR,                  path: '/backups/**' },
+  { metodos: ESCRIBIR,                  path: '/mercadopago/**' },
   { metodos: ['DELETE'],                path: '/productos/*' },
   { metodos: ['DELETE'],                path: '/clientes/*' },
   { metodos: ['DELETE'],                path: '/proveedores/*' },

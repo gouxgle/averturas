@@ -8,6 +8,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { SectionHero } from '@/components/SectionHero';
 import { PanelSeguridad } from '@/pages/PanelSeguridad';
 import { PanelFacturacion } from '@/pages/facturacion/PanelFacturacion';
+import { PanelMercadoPago } from '@/pages/PanelMercadoPago';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -1867,9 +1868,9 @@ function PanelBackups() {
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 
-type Panel = 'empresa' | 'usuarios' | 'seguridad' | 'localidades' | 'tipos_abertura' | 'sistemas' | 'materiales' | 'lineas' | 'vidrios' | 'colores' | 'servicios' | 'formas_pago' | 'categorias' | 'modelos' | 'mensajes' | 'backups' | 'facturacion' | null;
+type Panel = 'empresa' | 'usuarios' | 'seguridad' | 'localidades' | 'tipos_abertura' | 'sistemas' | 'materiales' | 'lineas' | 'vidrios' | 'colores' | 'servicios' | 'formas_pago' | 'categorias' | 'modelos' | 'mensajes' | 'backups' | 'facturacion' | 'mercadopago' | null;
 
-const CATALOG_BTNS: { id: Exclude<Panel, 'empresa' | 'usuarios' | 'seguridad' | 'localidades' | 'facturacion' | null>; label: string; icon: typeof Layers; desc: string }[] = [
+const CATALOG_BTNS: { id: Exclude<Panel, 'empresa' | 'usuarios' | 'seguridad' | 'localidades' | 'facturacion' | 'mercadopago' | null>; label: string; icon: typeof Layers; desc: string }[] = [
   { id: 'categorias',     label: 'Categorías',          icon: FolderTree, desc: 'Árbol de navegación del catálogo (los niveles los definís vos)' },
   { id: 'tipos_abertura', label: 'Tipos de abertura', icon: Layers,    desc: 'Ventana, puerta, celosía...' },
   { id: 'sistemas',       label: 'Sistemas',           icon: Settings2, desc: 'Sistema técnico: perfiles y método de construcción (Herrero, Módena, A30...)' },
@@ -1992,6 +1993,20 @@ export function Configuracion() {
               desc="Datos fiscales, puntos de venta, certificado y puesta en marcha"
               open={openPanel === 'facturacion'} onToggle={() => togglePanel('facturacion')}>
               <PanelFacturacion />
+            </AccordionItem>
+          </div>
+        </div>
+      )}
+
+      {/* Cobro online — solo admin */}
+      {user?.rol === 'admin' && (
+        <div>
+          <h2 className="text-xs font-semibold text-gray-600 uppercase tracking-wider mb-3">Cobros online</h2>
+          <div className="bg-white rounded-2xl border border-gray-400 shadow-lg overflow-hidden">
+            <AccordionItem id="mercadopago" label="Mercado Pago" icon={CreditCard}
+              desc="Pago online de seña o total desde el link de la proforma"
+              open={openPanel === 'mercadopago'} onToggle={() => togglePanel('mercadopago')}>
+              <PanelMercadoPago />
             </AccordionItem>
           </div>
         </div>

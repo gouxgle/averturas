@@ -179,6 +179,14 @@ Changelog obligatorio para cambios visibles: `cd server && npm run changelog:add
 - **PDF server-side**: todo valor va por `esc()`; Chromium sin JavaScript y sin red (solo `data:`/`file:`). Links públicos sin DNI ni
   email del cliente (`sinDatosPersonales()` en `pub.ts`; el snapshot y su hash no se tocan). PDF de OC con nombre `numero-uuid.pdf`.
 
+## Pagos online con Mercado Pago (apagado hasta tener credenciales)
+
+- Detalle completo y puesta en marcha: `docs/mercadopago.md`. Credenciales SOLO por env (`MP_ACCESS_TOKEN` `TEST-`/`APP_USR-`,
+  `MP_WEBHOOK_SECRET`; `MP_API_URL` solo tests). Config en `empresa.mp_*` (Configuración → Mercado Pago, solo admin).
+- El monto lo calcula SIEMPRE el servidor (`calcularOpciones`: seña % sobre saldo + cobrado, o saldo); el webhook valida la
+  firma y consulta el pago a MP; `procesarPago` es idempotente (`pagos_online.mp_payment_id` único + `FOR UPDATE`) y crea el
+  recibo con `crearRecibo` (`lib/recibos.ts`, usable sin usuario). Devolución/contracargo → tarea alta, nunca anula el recibo.
+
 ## Stack
 
 - **Frontend**: React 19 + TypeScript + Vite + Tailwind (componentes propios, sin shadcn), React

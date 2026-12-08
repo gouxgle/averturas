@@ -122,6 +122,19 @@ const HELP_CONTENT: Record<HelpTopic, HelpTopicData> = {
         warning: 'Cambiar la bonificación de un presupuesto ya enviado genera una revisión nueva de la proforma. Se calcula solo sobre productos, no sobre instalación ni envío.',
       },
       {
+        id: 'mercadopago',
+        emoji: '💳',
+        title: 'Cobro online con Mercado Pago',
+        intro: 'Si está activado, el cliente que aprueba la proforma puede señar o pagar el total desde el mismo link.',
+        steps: [
+          { text: 'Activarlo en Configuración → Mercado Pago (solo admin) y elegir % de seña y cuotas' },
+          { text: 'El cliente aprueba y toca "Señar" o "Pagar el total"; paga en Mercado Pago' },
+          { text: 'Al acreditarse se crea el recibo solo, se le manda por WhatsApp y llega un aviso al local' },
+          { text: 'En el detalle del presupuesto, "Pagos online" muestra cada pago, su comisión y el recibo' },
+        ],
+        warning: 'Un reembolso o contracargo genera una tarea y un aviso, pero NO anula el recibo solo: hay que revisarlo a mano.',
+      },
+      {
         id: 'cobro',
         emoji: '💰',
         title: 'Estado de cobro',

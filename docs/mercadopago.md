@@ -8,8 +8,8 @@ Estado y guía para retomar la integración. Última actualización: 2026-12-08.
 |---|---|
 | Análisis y decisiones del negocio | ✅ Cerrado (2026-12-07) |
 | Etapa 1 — recibos reutilizables (`lib/recibos.ts`: `crearRecibo`, `generarYEnviarReciboWhatsapp`, `registrarActividadSistema`) | ✅ Hecho, commit `f9f4602`, sin cambio de comportamiento |
-| Etapa 2 — backend MP (tabla, preferencia, webhook, recibo automático, notificación, config) | 🔨 En desarrollo (ver "Seguimiento" abajo) |
-| Etapa 2 — frontend (botones en la proforma, retorno de MP, panel en Configuración, pagos en el detalle, avisos, manual) | 🔨 En desarrollo |
+| Etapa 2 — backend MP (tabla, preferencia, webhook, recibo automático, notificación, config) | ✅ Hecho y probado con un Mercado Pago simulado (`mercadopago.db.test.ts`, 11 casos) |
+| Etapa 2 — frontend (botones en la proforma, retorno de MP, panel en Configuración, pagos en el detalle, avisos, manual) | ✅ Hecho; tarjeta revisada a 375 y 1366 con datos locales |
 | Cuenta y credenciales de Mercado Pago | ⏳ **Falta del lado del usuario** (ver "Puesta en marcha") |
 | Pruebas con pagos de prueba en test | ⏳ Necesita las credenciales de prueba |
 | Producción | ⏳ Necesita credenciales de producción y OK del usuario |
@@ -94,7 +94,7 @@ Credenciales: **solo variables de entorno**, nunca en el código ni en la base:
 
 ### 2. Del lado técnico (Claude)
 
-1. Terminar, revisar y deployar a test la Etapa 2 (queda apagada).
+1. ~~Terminar, revisar y deployar a test la Etapa 2~~ (hecho; está en test, apagada).
 2. **Test**: cargar `MP_ACCESS_TOKEN` (de prueba) y `MP_WEBHOOK_SECRET` en `/opt/docker/aberturas-test/.env` (600) y
    recrear el contenedor. Nunca imprimir las claves.
 3. Activar en Configuración → Mercado Pago (test) y probar con las **tarjetas de prueba** de MP: seña, total, cuotas,
@@ -104,9 +104,33 @@ Credenciales: **solo variables de entorno**, nunca en el código ni en la base:
    Configuración → un pago real chico de punta a punta → listo.
 5. El firewall ya permite el 443, que es lo único que necesita el webhook. No hace falta abrir nada.
 
-## Seguimiento
+## Dónde está el código
 
-- Trabajo de la Etapa 2 hecho en paralelo por dos agentes (backend y frontend) sobre el contrato de arriba; al cerrarlo,
-  completar acá los commits y el resultado de los tests (`mercadopago.db.test.ts` con un Mercado Pago simulado).
-- Pendiente menor: `visitasTecnicas.ts` y `serviciosTecnicos.ts` importan `nextNumeroRecibo` /
-  `cerrarCompromisosSiSaldado` desde `routes/recibos.ts` (re-export); conviene importarlos de `lib/recibos.ts`.
+| Pieza | Archivo |
+|---|---|
+| Recibo reutilizable / envío por WhatsApp | `server/src/lib/recibos.ts` (`crearRecibo`, `ReciboError`, `generarYEnviarReciboWhatsapp`) |
+| Cliente MP, firma, cálculo de seña, procesamiento idempotente | `server/src/lib/mercadopago.ts` (`credencialesMP`, `crearPreferencia`, `obtenerPago`, `validarFirmaWebhook`, `calcularOpciones`, `procesarPago`) |
+| Rutas públicas (`pago_online` en el GET, `/pagar`, `/pago-confirmar`, `/mp/webhook`) | `server/src/routes/pub.ts` |
+| Configuración (solo admin) | `server/src/routes/mercadopago.ts` + regla `/mercadopago/**` en `middleware/roles.ts` |
+| Pagos en el detalle del presupuesto | `GET /operaciones/:id` → `pagos_online` (`routes/operaciones.ts`) |
+| Notificación | fuente `pago_online` en `routes/notificaciones.ts` |
+| Migración | `supabase/migrations/20261208000001_pagos_online_mp.sql` |
+| Tarjeta del cliente y retorno de MP | `src/components/PagoOnline.tsx`, `src/lib/pagoOnline.ts` (`useRetornoMercadoPago`), en `VistaPublicaPresupuesto.tsx` |
+| Panel de configuración | `src/pages/PanelMercadoPago.tsx` (grupo "Cobros online" de Configuración) |
+| Avisos | `AvisosEmergentes.tsx`, `NotificationBell.tsx` (tipo `pago_online`) |
+| Manual | sección "Cobro online con Mercado Pago" en `manualPresupuestos.ts` + tema en `HelpDrawer.tsx` |
+| Tests | `server/src/__tests__/mercadopago.db.test.ts` (servidor falso de MP), `crearRecibo.db.test.ts` |
+
+Comportamientos a saber:
+- La seña se ofrece solo si lo cobrado todavía no llega al porcentaje: con más de la mitad pagada, solo aparece "Pagar el total".
+- Un **segundo pago aprobado** para la misma preferencia no crea otro recibo: deja una tarea alta de "cobro doble" para revisar.
+- La notificación de prueba del panel de MP (id inexistente) responde 200 para que MP no reintente para siempre.
+- Si MP falla al crear la preferencia, el intento queda `cancelado` y el cliente ve el error (502).
+- La comisión guardada es lo que paga el negocio (`fee_details` con `fee_payer` ≠ `payer`), incluido el costo de las cuotas.
+- **Al activarlo**: cargar el changelog para los usuarios (`npm run changelog:add`), no se cargó a propósito mientras está apagado.
+
+## Pendientes menores
+
+- `visitasTecnicas.ts` y `serviciosTecnicos.ts` importan `nextNumeroRecibo` / `cerrarCompromisosSiSaldado` desde
+  `routes/recibos.ts` (re-export); conviene importarlos de `lib/recibos.ts`.
+- El título de la preferencia y el concepto del recibo usan `OP-xxxxx`; si se prefiere `PRO-` es un cambio chico en `lib/mercadopago.ts`.

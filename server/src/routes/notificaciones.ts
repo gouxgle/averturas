@@ -182,6 +182,27 @@ notificaciones.get('/', async (c) => {
     WHERE ps.estado = 'respondido' AND ps.notif_leida = false
       AND LEAST(COALESCE(ps.puntaje_productos, 5), COALESCE(ps.puntaje_entrega, 5), COALESCE(ps.puntaje_atencion, 5)) <= 2
 
+    UNION ALL
+
+    -- Pagos online (Mercado Pago): cobros aprobados y, sobre todo, devoluciones y contracargos.
+    SELECT 'pago_online' AS tipo, po.id, o.numero, NULL::timestamptz, NULL::text,
+      po.monto AS precio_total, COALESCE(po.aprobado_at, po.updated_at) AS evento_at,
+      NULL::text AS recepcion_estado, NULL::text AS recepcion_obs,
+      CASE po.estado WHEN 'aprobado' THEN 'Pago online recibido'
+                     WHEN 'reembolsado' THEN 'Pago devuelto por Mercado Pago'
+                     ELSE 'Contracargo de Mercado Pago' END AS detalle,
+      jsonb_build_object('operacion_id', po.operacion_id, 'numero', o.numero,
+        'monto', COALESCE(po.monto_pagado, po.monto), 'recibo_numero', rc.numero, 'estado', po.estado) AS data,
+      json_build_object(
+        'nombre', cl.nombre, 'apellido', cl.apellido,
+        'razon_social', cl.razon_social, 'tipo_persona', cl.tipo_persona
+      ) AS cliente
+    FROM pagos_online po
+    JOIN operaciones o ON o.id = po.operacion_id
+    JOIN clientes cl ON cl.id = o.cliente_id
+    LEFT JOIN recibos rc ON rc.id = po.recibo_id
+    WHERE po.notif_leida = false AND po.estado IN ('aprobado', 'reembolsado', 'contracargo')
+
     ORDER BY evento_at DESC
     LIMIT 50
   `, [esAdmin]);
@@ -201,6 +222,7 @@ const MARCAR_UNA: Record<string, string> = {
   reintegro:          `UPDATE reintegros SET notif_leida = true WHERE id = $1`,
   devolucion:         `UPDATE devoluciones SET notif_leida = true WHERE id = $1`,
   postventa_insatisfecho: `UPDATE postventa_seguimientos SET notif_leida = true WHERE id = $1`,
+  pago_online:        `UPDATE pagos_online SET notif_leida = true WHERE id = $1`,
 };
 
 notificaciones.patch('/vista', async (c) => {
@@ -244,6 +266,7 @@ notificaciones.patch('/marcar-leidas', async (c) => {
        AND demora_notif_leida = false`
   );
   await db.query(`UPDATE postventa_seguimientos SET notif_leida = true WHERE estado = 'respondido' AND notif_leida = false`);
+  await db.query(`UPDATE pagos_online SET notif_leida = true WHERE notif_leida = false`);
   // Solo un admin marca como leídos los avisos de reintegros: un vendedor que toca "marcar leídas"
   // no puede borrarle al administrador un aviso que nunca vio.
   if ((c.get('user') as { rol?: string } | undefined)?.rol === 'admin') {

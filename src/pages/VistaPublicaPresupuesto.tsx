@@ -11,6 +11,8 @@ import {
 import { ComparadorRevisiones } from '@/components/ComparadorRevisiones';
 import type { DiffSnapshot } from '@/lib/diffProforma';
 import { fechaDiaAR } from '@/lib/utils';
+import { PagoOnline } from '@/components/PagoOnline';
+import { useRetornoMercadoPago, type PagoOnlineInfo } from '@/lib/pagoOnline';
 
 const NAVY  = '#031d49';
 const RED   = '#e31e24';
@@ -60,6 +62,8 @@ interface Presupuesto {
   bonificacion_valor?: number | string | null;
   bonificacion_motivo?: string | null;
   bonificacion_monto?: number | string | null;
+  /** null = el cobro online no aplica (apagado o sin credenciales). */
+  pago_online?: PagoOnlineInfo | null;
 }
 type Estado =
   | 'loading' | 'not_found' | 'error' | 'data'
@@ -206,6 +210,8 @@ export function VistaPublicaPresupuesto() {
   const [ultimaTokenAviso, setUltimaTokenAviso] = useState<string | null>(null);
   const [comparando, setComparando] = useState<{ a: DiffSnapshot; b: DiffSnapshot; labelA: string; labelB: string } | null>(null);
   const [cargandoComparar, setCargandoComparar] = useState(false);
+  // Vuelta de Mercado Pago: confirma, espera la acreditación y refresca el link.
+  const avisoPago = useRetornoMercadoPago(token, d => setPres(p => (p ? { ...p, pago_online: d.pago_online ?? null } : p)));
 
   useEffect(() => {
     if (!token) { setEstado('not_found'); return; }
@@ -232,6 +238,11 @@ export function VistaPublicaPresupuesto() {
         if (r.status === 409 && d.ultima_token) setUltimaTokenAviso(d.ultima_token);
         throw new Error(d.error ?? 'Error');
       }
+      // La proforma recién aprobada ahora ofrece el pago online: se vuelve a leer el link.
+      try {
+        const r2 = await fetch(`/api/pub/presupuesto/${token}`);
+        if (r2.ok) { const p2 = await r2.json(); setPres(p2); }
+      } catch { /* sin pago online hasta recargar */ }
       setEstado(d.ya_aprobado ? 'ya_aprobado' : 'aprobado');
     } catch (e) { setErrMsg(String(e)); setEstado('error'); }
   }
@@ -367,8 +378,9 @@ export function VistaPublicaPresupuesto() {
   );
 
   if (estado === 'aprobado') return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-100 p-6">
-      <div className="bg-white rounded-2xl shadow-lg overflow-hidden max-w-sm w-full text-center">
+    <div className="min-h-screen flex items-center justify-center bg-gray-100 p-4 sm:p-6">
+      <div className="max-w-sm w-full space-y-3">
+      <div className="bg-white rounded-2xl shadow-lg overflow-hidden text-center">
         <div className="px-6 py-8 flex flex-col items-center" style={{ background: NAVY }}>
           <div className="w-16 h-16 rounded-full bg-white/20 flex items-center justify-center mb-4">
             <CheckCircle2 size={36} className="text-white" />
@@ -390,17 +402,22 @@ export function VistaPublicaPresupuesto() {
           )}
         </div>
       </div>
+      {token && <PagoOnline token={token} pago={pres?.pago_online} aviso={avisoPago} />}
+      </div>
     </div>
   );
 
   if (estado === 'ya_aprobado') return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-100 p-6">
-      <div className="bg-white rounded-2xl shadow-lg p-8 max-w-sm w-full text-center">
-        <CheckCircle2 size={36} className="mx-auto mb-4 text-emerald-500" />
-        <h2 className="text-lg font-bold text-gray-800 mb-2">Proforma ya confirmada</h2>
-        <p className="text-sm text-gray-600">
-          La proforma <strong>{pres?.numero}</strong> ya fue confirmada. Si tenés dudas, comunicate directamente con nosotros.
-        </p>
+    <div className="min-h-screen flex items-center justify-center bg-gray-100 p-4 sm:p-6">
+      <div className="max-w-sm w-full space-y-3">
+        {token && <PagoOnline token={token} pago={pres?.pago_online} aviso={avisoPago} />}
+        <div className="bg-white rounded-2xl shadow-lg p-8 text-center">
+          <CheckCircle2 size={36} className="mx-auto mb-4 text-emerald-500" />
+          <h2 className="text-lg font-bold text-gray-800 mb-2">Proforma ya confirmada</h2>
+          <p className="text-sm text-gray-600">
+            La proforma <strong>{pres?.numero}</strong> ya fue confirmada. Si tenés dudas, comunicate directamente con nosotros.
+          </p>
+        </div>
       </div>
     </div>
   );

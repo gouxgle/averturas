@@ -1,6 +1,6 @@
 import {
   Workflow, LayoutDashboard, FilePlus2, Tags, Send, Globe, MessageSquareReply,
-  Receipt, History, Clock, AlertTriangle, Gift,
+  Receipt, History, Clock, AlertTriangle, Gift, CreditCard,
 } from 'lucide-react';
 import type { SeccionManual } from './tipos';
 
@@ -332,6 +332,25 @@ export const MANUAL_PRESUPUESTOS: SeccionManual[] = [
       ] },
       { t: 'aviso', tono: 'regla', texto: 'No se puede anular si tiene **recibos, pedidos al proveedor, remitos o facturas**: primero hay que anular esos documentos (la factura, con una nota de crédito). El recibo de una visita de relevamiento acreditada no lo impide.' },
       { t: 'aviso', tono: 'ojo', texto: 'Anular no es lo mismo que **rechazar**: rechazado es una respuesta del cliente (se puede retomar como oportunidad); anulado es un presupuesto que no debió existir o que ya no vale.' },
+    ],
+  },
+  {
+    id: 'mercadopago',
+    titulo: 'Cobro online con Mercado Pago',
+    corto: 'Mercado Pago',
+    icono: CreditCard,
+    bloques: [
+      { t: 'p', texto: 'Cuando el cliente **aprueba la proforma** desde el link, el sistema le ofrece pagar ahí mismo con Mercado Pago. Lo mismo ve si vuelve a entrar al link más tarde con la proforma ya aprobada.' },
+      { t: 'lista', items: [
+        '**Señar**: paga el porcentaje de seña que definió el local (por ejemplo 30 %) para reservar el pedido.',
+        '**Pagar el total**: paga todo lo que falta de la proforma. Si ya hay cobros, se ofrece el saldo.',
+        'El cliente puede pagar con tarjeta (hasta la cantidad de cuotas sin interés configurada), débito, dinero en cuenta o transferencia. El pago lo procesa Mercado Pago.',
+        'Cuando el pago se acredita, el sistema **crea el recibo solo** y, si está tildado, se lo manda al cliente por WhatsApp. No hay que cargar nada a mano.',
+        'Al local le llega un **aviso** (campanita y cartel) con el monto y el recibo; "Ver" abre el presupuesto.',
+        'En el detalle del presupuesto, la sección **Pagos online (Mercado Pago)** muestra cada pago: tipo, monto, estado, medio y cuotas, comisión y el recibo vinculado.',
+      ] },
+      { t: 'aviso', tono: 'regla', texto: 'Si Mercado Pago **reembolsa** un pago o el cliente hace un **contracargo**, el sistema avisa y crea una tarea, pero **no anula el recibo solo**. Hay que revisar el caso y, si corresponde, anular el recibo a mano.' },
+      { t: 'aviso', tono: 'info', texto: 'Se activa en **Configuración → Mercado Pago** (solo administradores): ahí se enciende la opción, se elige el % de seña, las cuotas máximas y si el recibo sale por WhatsApp. Las credenciales de Mercado Pago las carga el técnico en el servidor; si faltan, el panel lo avisa y la opción no se puede encender.' },
     ],
   },
   {

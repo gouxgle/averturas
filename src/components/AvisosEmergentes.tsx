@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  CheckCircle2, XCircle, AlertTriangle, Target, Truck, MessageSquare, Bell, CalendarClock, Banknote, Undo2, Frown,
+  CheckCircle2, XCircle, CreditCard, AlertTriangle, Target, Truck, MessageSquare, Bell, CalendarClock, Banknote, Undo2, Frown,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
@@ -22,7 +22,9 @@ import { formatCurrency, cn } from '@/lib/utils';
  */
 
 export interface AvisoNotif {
-  tipo: 'presupuesto' | 'remito' | 'oportunidad' | 'entrega_dia_antes' | 'entrega_hora_antes' | 'compra_demorada' | 'reintegro' | 'devolucion' | 'postventa_insatisfecho';
+  tipo: 'presupuesto' | 'remito' | 'oportunidad' | 'entrega_dia_antes' | 'entrega_hora_antes' | 'compra_demorada' | 'reintegro' | 'devolucion' | 'postventa_insatisfecho' | 'pago_online';
+  /** Solo pago_online: el servidor ya arma el texto. */
+  titulo?: string; mensaje?: string;
   id: string;
   numero: string | null;
   precio_total: number | null;
@@ -53,7 +55,8 @@ const RESPUESTA_TXT: Record<string, string> = {
   modificar:  'pidió cambios en la proforma',
 };
 
-function nombreCliente(c: AvisoNotif['cliente']) {
+function nombreCliente(c: AvisoNotif['cliente'] | null | undefined) {
+  if (!c) return '—';
   if (c.tipo_persona === 'juridica') return c.razon_social ?? '—';
   return [c.apellido, c.nombre].filter(Boolean).join(' ') || '—';
 }
@@ -131,6 +134,20 @@ export function presentar(n: AvisoNotif): Presentacion {
     };
   }
 
+  if (n.tipo === 'pago_online') {
+    const estado = String(n.data?.estado ?? 'aprobado');
+    const malo = estado === 'reembolsado' || estado === 'contracargo';
+    const proformaOp = String(n.data?.numero ?? n.numero ?? '').replace(/^OP-/, 'PRO-');
+    const monto = formatCurrency(Number(n.data?.monto ?? n.precio_total ?? 0));
+    const reciboNum = n.data?.recibo_numero ? ` Recibo ${n.data.recibo_numero}.` : '';
+    return {
+      titulo: n.titulo ?? (malo ? (estado === 'contracargo' ? 'Contracargo de un pago online' : 'Pago online reembolsado') : 'Pago online recibido'),
+      detalle: n.mensaje ?? `${quien !== '—' ? `${quien} — ` : ''}${monto} en ${proformaOp}.${reciboNum}`,
+      cita: null, tono: malo ? 'rojo' : 'verde', Icono: CreditCard,
+      ruta: `/presupuestos?id=${n.data?.operacion_id ?? n.id}`, prioridad: 0,
+    };
+  }
+
   if (n.tipo === 'devolucion') {
     const cambio = n.data?.cambio ? ` Se llevó a cambio ${n.data.cambio}.` : '';
     return {
@@ -184,6 +201,7 @@ const EMERGE: Record<AvisoNotif['tipo'], boolean> = {
   compra_demorada:    true,   // el proveedor se pasó de la fecha prometida
   reintegro:          true,   // salió dinero de caja hacia un cliente (solo le llega al admin)
   devolucion:         true,   // un vendedor registró una devolución (solo le llega al admin)
+  pago_online:        true,   // pago con Mercado Pago acreditado, reembolsado o con contracargo
   postventa_insatisfecho: true, // la encuesta post venta volvió con un puntaje bajo
   oportunidad:        false,
   entrega_dia_antes:  false,

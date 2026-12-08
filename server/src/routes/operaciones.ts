@@ -1143,7 +1143,7 @@ operaciones.post('/:id/completar-relevamiento', async (c) => {
 operaciones.get('/:id', async (c) => {
   const { id } = c.req.param();
 
-  const [{ rows: [op] }, { rows: items }, { rows: historial }, { rows: formas_pago_alternativas }, versiones, revisionVigente] = await Promise.all([
+  const [{ rows: [op] }, { rows: items }, { rows: historial }, { rows: formas_pago_alternativas }, versiones, revisionVigente, { rows: pagos_online }] = await Promise.all([
     db.query(`
       SELECT o.*,
         (SELECT u.nombre FROM usuarios u WHERE u.id = o.anulado_por) AS anulado_por_nombre,
@@ -1262,12 +1262,19 @@ operaciones.get('/:id', async (c) => {
       FROM operacion_revisiones WHERE operacion_id = $1
       ORDER BY revision DESC LIMIT 1
     `, [id]),
+    // Cobros online por Mercado Pago (la comisión y el neto son lo que queda en la cuenta de MP)
+    db.query(`
+      SELECT p.id, p.tipo, p.monto, p.estado, p.mp_payment_id, p.medio, p.cuotas, p.comision, p.monto_neto,
+             p.recibo_id, r.numero AS recibo_numero, p.created_at, p.aprobado_at
+      FROM pagos_online p LEFT JOIN recibos r ON r.id = p.recibo_id
+      WHERE p.operacion_id = $1 ORDER BY p.created_at
+    `, [id]),
   ]);
 
   if (!op) return c.json({ error: 'Operación no encontrada' }, 404);
   const rv = revisionVigente.rows[0];
   return c.json({
-    ...op, items, historial, formas_pago_alternativas,
+    ...op, items, historial, formas_pago_alternativas, pagos_online,
     version_count: versiones.rows[0]?.total ?? 0,
     modificaciones_cliente: versiones.rows[0]?.del_cliente ?? 0,
     ultima_revision_cliente_at: versiones.rows[0]?.ultima_cliente_at ?? null,

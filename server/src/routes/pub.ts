@@ -4,6 +4,9 @@ import { nombreItem } from '../lib/nombreItem.js';
 import { db } from '../db.js';
 import { agendarRecotizacion } from '../lib/tareas.js';
 import {
+  calcularOpciones, pagoOnlineActivo, crearPreferencia, procesarPago, validarFirmaWebhook, MPError,
+} from '../lib/mercadopago.js';
+import {
   sendProformaAceptada, sendProformaRechazada,
   sendEmpresaAceptacion, sendEmpresaRechazo,
 } from '../email.js';
@@ -99,6 +102,26 @@ async function buscarRevision(token: string): Promise<RevisionRow | null> {
   return row ?? null;
 }
 
+// ── Pago online (Mercado Pago) ─────────────────────────────────────────────
+const ESTADOS_CON_PAGO = ['aprobado', 'en_produccion', 'listo', 'instalado', 'entregado'];
+
+/** null = la función no aplica (apagada, sin credenciales o proforma sin aprobar). */
+async function pagoOnlineDe(rev: RevisionRow) {
+  if (!ESTADOS_CON_PAGO.includes(rev.estado_actual)) return null;
+  if (!(await pagoOnlineActivo())) return null;
+  const [op, { rows: pagos }] = await Promise.all([
+    calcularOpciones(rev.operacion_id),
+    db.query(`
+      SELECT id, tipo, monto, estado, created_at, aprobado_at FROM pagos_online
+      WHERE operacion_id = $1 ORDER BY created_at ASC`, [rev.operacion_id]),
+  ]);
+  const disponible = op.saldo > 0.01;
+  return {
+    disponible, ...(disponible ? {} : { motivo: 'No hay saldo pendiente de pago' }),
+    ...op, pagos,
+  };
+}
+
 // GET /pub/presupuesto/:token — datos públicos de una revisión (link único por envío)
 pub.get('/presupuesto/:token', async (c) => {
   const { token } = c.req.param();
@@ -123,10 +146,12 @@ pub.get('/presupuesto/:token', async (c) => {
     WHERE operacion_id = $1 ORDER BY revision ASC
   `, [rev.operacion_id]);
   const ultima = revisiones[revisiones.length - 1];
+  const pago_online = await pagoOnlineDe(rev).catch(err => { console.error('[pub] pago_online:', err); return null; });
 
   return c.json({
     ...sinDatosPersonales(rev.snapshot),
     empresa,
+    pago_online,
     // El estado se sirve VIVO — pisa el que trae el snapshot (congelado al enviar).
     estado: rev.estado_actual,
     aprobado_online_at: rev.aprobado_online_at,
@@ -197,7 +222,7 @@ pub.post('/presupuesto/:token/aprobar', async (c) => {
   await db.query(`UPDATE operacion_revisiones SET aprobada_at = now() WHERE id = $1`, [rev.revision_id]);
 
   // La aprobación ya NO reserva stock (2026-11-14): la reserva nace con el primer pago
-  // (reservarPorPago en lib/reservas.ts). "Lo que no tiene seña no está reservado".
+  // (sincronizarReserva en lib/reservas.ts, al crear el recibo). "Lo que no tiene seña no está reservado".
 
   // Emails (fire and forget)
   fetchCtxEmail(rev.operacion_id).then(ctx => {
@@ -225,6 +250,85 @@ pub.post('/presupuesto/:token/aprobar', async (c) => {
   }).catch(() => {});
 
   return c.json({ ok: true, ya_aprobado: false });
+});
+
+// POST /pub/presupuesto/:token/pagar — el cliente elige señar o pagar el saldo; el monto lo calcula el SERVIDOR
+// (lo que mande el cliente se ignora). Crea el pago pendiente + la preferencia de Mercado Pago y devuelve su URL.
+const PagarSchema = z.object({ tipo: z.enum(['sena', 'total']) });
+pub.post('/presupuesto/:token/pagar', async (c) => {
+  const { token } = c.req.param();
+  const rev = await buscarRevision(token);
+  if (!rev) return c.json({ error: 'Link inválido o expirado' }, 404);
+  if (!(await pagoOnlineActivo())) return c.json({ error: 'El pago online no está disponible' }, 503);
+  if (!ESTADOS_CON_PAGO.includes(rev.estado_actual)) {
+    return c.json({ error: 'Esta propuesta todavía no está aprobada' }, 409);
+  }
+  const parsed = PagarSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'Elegí si querés señar o pagar el total' }, 400);
+  const { tipo } = parsed.data;
+
+  const op = await calcularOpciones(rev.operacion_id);
+  if (op.saldo <= 0.01) return c.json({ error: 'No hay saldo pendiente de pago' }, 409);
+  const monto = tipo === 'sena' ? op.sena_monto : op.total_monto;
+  if (monto == null || monto <= 0) return c.json({ error: 'La seña ya está cubierta: podés pagar el saldo' }, 409);
+
+  const { rows: [pago] } = await db.query(`
+    INSERT INTO pagos_online (operacion_id, revision_id, tipo, monto) VALUES ($1,$2,$3,$4) RETURNING id`,
+    [rev.operacion_id, rev.revision_id, tipo, monto]);
+  try {
+    const pref = await crearPreferencia({
+      pagoId: pago.id, operacionNumero: rev.numero, tipo, monto, cuotasMax: op.cuotas_max, tokenRevision: rev.token,
+    });
+    await db.query(`UPDATE pagos_online SET mp_preference_id = $2, updated_at = now() WHERE id = $1`, [pago.id, pref.id]);
+    return c.json({ url: pref.url });
+  } catch (err) {
+    console.error('[pub] crear preferencia MP:', err instanceof Error ? err.message : err);
+    await db.query(`UPDATE pagos_online SET estado = 'cancelado', updated_at = now() WHERE id = $1`, [pago.id]);
+    return c.json({ error: 'No pudimos iniciar el pago. Probá de nuevo en unos minutos.' }, 502);
+  }
+});
+
+// POST /pub/presupuesto/:token/pago-confirmar — respaldo cuando el cliente vuelve de MP antes de que llegue el
+// webhook. Es seguro: procesarPago consulta el pago a MP, y solo se acepta si es de ESTA operación.
+pub.post('/presupuesto/:token/pago-confirmar', async (c) => {
+  const { token } = c.req.param();
+  const rev = await buscarRevision(token);
+  if (!rev) return c.json({ error: 'Link inválido o expirado' }, 404);
+  const b = await c.req.json().catch(() => null);
+  const paymentId = String(b?.payment_id ?? '');
+  if (!/^\d{1,20}$/.test(paymentId)) return c.json({ error: 'payment_id inválido' }, 400);
+  if (!(await pagoOnlineActivo())) return c.json({ error: 'El pago online no está disponible' }, 503);
+  try {
+    const r = await procesarPago(paymentId, { operacionId: rev.operacion_id });
+    if (!r.estado) return c.json({ error: 'Pago no encontrado' }, 404);
+    return c.json({ estado: r.estado });
+  } catch (err) {
+    if (err instanceof MPError && err.status === 404) return c.json({ error: 'Pago no encontrado' }, 404);
+    console.error('[pub] confirmar pago MP:', err instanceof Error ? err.message : err);
+    return c.json({ error: 'No pudimos confirmar el pago todavía' }, 502);
+  }
+});
+
+// POST /pub/mp/webhook — aviso de Mercado Pago. Firma obligatoria (x-signature con MP_WEBHOOK_SECRET); el estado real
+// se consulta a MP. Responde 200 rápido; un error interno devuelve 500 para que MP reintente.
+pub.post('/mp/webhook', async (c) => {
+  const body = await c.req.json().catch(() => null) as { data?: { id?: unknown }; type?: string; topic?: string } | null;
+  const dataId = String(c.req.query('data.id') ?? body?.data?.id ?? '');
+  const tipo = c.req.query('type') ?? c.req.query('topic') ?? body?.type ?? body?.topic ?? '';
+  if (!validarFirmaWebhook({
+    xSignature: c.req.header('x-signature'), xRequestId: c.req.header('x-request-id'), dataId,
+  })) return c.json({ error: 'Firma inválida' }, 401);
+
+  if (tipo !== 'payment' || !dataId) return c.json({ ok: true });
+  try {
+    await procesarPago(dataId);
+  } catch (err) {
+    // 404 = id que MP no conoce (p.ej. la notificación de prueba del panel): no tiene sentido reintentar.
+    if (err instanceof MPError && err.status === 404) return c.json({ ok: true });
+    console.error('[pub] webhook MP:', err instanceof Error ? err.message : err);
+    return c.json({ error: 'No se pudo procesar el pago' }, 500);
+  }
+  return c.json({ ok: true });
 });
 
 // POST /pub/presupuesto/:token/rechazar — rechazo con motivo
