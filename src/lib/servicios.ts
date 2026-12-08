@@ -7,6 +7,7 @@ export type TrabajoTipo = 'ajuste' | 'reparacion' | 'cambio_pieza' | 'reemplazo_
 export interface Intervencion {
   id: string; orden: number; fecha: string; tecnico_id: string | null; tecnico_nombre: string | null; tecnico: string | null;
   problema_encontrado: string | null; trabajo_tipo: TrabajoTipo; trabajo_detalle: string;
+  tareas: { texto: string }[]; hora_inicio: string | null; hora_fin: string | null;
   materiales: { descripcion: string; cantidad: number }[]; fotos_antes: string[]; fotos_despues: string[];
   observaciones: string | null; pendientes: string | null; con_cargo: boolean;
   resultado: 'resuelto' | 'nueva_visita' | 'pendiente_repuesto';
@@ -75,3 +76,35 @@ export function mesesDesde(iso: string | null): number | null {
   const h = new Date();
   return (h.getFullYear() - d.getFullYear()) * 12 + (h.getMonth() - d.getMonth()) - (h.getDate() < d.getDate() ? 1 : 0);
 }
+
+/** Tareas típicas de una visita de aberturas: el técnico las tilda en vez de escribirlas. */
+export const TAREAS_SUGERIDAS = [
+  'Ajuste de hojas', 'Regulación de bisagras', 'Cambio de ruedas/roldanas', 'Lubricación de rieles y herrajes',
+  'Cambio de burletes', 'Cambio de felpas', 'Cambio de cerradura/manija', 'Cambio de vidrio', 'Sellado con silicona',
+  'Limpieza de desagües/drenajes', 'Ajuste de premarco', 'Cambio de mosquitero', 'Prueba de funcionamiento',
+] as const;
+
+/** Tipo de trabajo sugerido según las tareas tildadas: si hay un "Cambio de…" es cambio de pieza, si no un ajuste. */
+export const tipoTrabajoDeTareas = (tareas: string[]): TrabajoTipo =>
+  tareas.some(t => /^cambio/i.test(t)) ? 'cambio_pieza' : 'ajuste';
+
+/** Minutos entre la llegada y la salida del técnico (null si falta alguno). */
+export function duracionVisitaMin(v: { hora_inicio: string | null; hora_fin: string | null }): number | null {
+  if (!v.hora_inicio || !v.hora_fin) return null;
+  const m = Math.round((new Date(v.hora_fin).getTime() - new Date(v.hora_inicio).getTime()) / 60000);
+  return m >= 0 ? m : null;
+}
+
+export const horaCorta = (iso: string) => new Date(iso).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
+
+/** "Apellido, Nombre" → "Nombre Apellido" (como se escribe en la aclaración de la firma). */
+export const nombreParaAclaracion = (cliente: string) =>
+  cliente.includes(',') ? cliente.split(',').reverse().map(x => x.trim()).join(' ') : cliente;
+
+export const dniEsValido = (dni: string) => !dni || /^\d{7,11}$/.test(dni);
+
+export interface FilaMaterial { descripcion: string; cantidad: string }
+/** Filas con descripción, listas para mandar a la API. */
+export const materialesParaApi = (m: FilaMaterial[]) =>
+  m.filter(x => x.descripcion.trim()).map(x => ({ descripcion: x.descripcion.trim(), cantidad: Number(x.cantidad) }));
+export const materialesValidos = (m: FilaMaterial[]) => materialesParaApi(m).every(x => x.cantidad > 0);

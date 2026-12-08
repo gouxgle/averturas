@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft, Wrench, Loader2, Phone, MapPin, Package, CalendarClock, Pencil, Ban, RotateCcw, CheckCircle2, Clock4,
-  PlayCircle, History, MessageCircle, Plus, PenLine, FileDown, Send, Trash2,
+  PlayCircle, History, MessageCircle, Plus, PenLine, FileDown, Send, Trash2, Check, Home, Map as MapaIcon,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
@@ -14,11 +14,12 @@ import { AdjuntosGrid } from '@/components/Adjuntos';
 import { NuevoServicio } from '@/components/servicios/NuevoServicio';
 import { ModalIntervencion } from '@/components/servicios/ModalIntervencion';
 import { FirmaServicio } from '@/components/servicios/FirmaServicio';
+import { VisitaEnSitio } from '@/components/servicios/VisitaEnSitio';
 import { abrirPdfApi } from '@/lib/abrirPdf';
 import { PanelCobro, PanelProveedor } from '@/components/servicios/PanelesServicio';
 import { campoCls, btnPrim, btnSec, etiquetaCls } from '@/components/servicios/estilos';
 import {
-  ESTADO_SERVICIO, TIPO_SERVICIO, TRABAJO_TIPO, fechaCortaServicio, type EstadoServicio, type ServicioConIntervenciones, type Intervencion,
+  ESTADO_SERVICIO, TIPO_SERVICIO, TRABAJO_TIPO, fechaCortaServicio, duracionVisitaMin, horaCorta, type EstadoServicio, type ServicioConIntervenciones, type Intervencion,
 } from '@/lib/servicios';
 
 // Ficha de un servicio técnico: datos del reclamo, programación de la visita (va a la agenda), visitas hechas y
@@ -31,6 +32,7 @@ export default function DetalleServicio() {
   const [s, setS] = useState<ServicioConIntervenciones | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editando, setEditando] = useState(false);
+  const [enSitio, setEnSitio] = useState(false);
 
   const cargar = useCallback(() => {
     if (!id) return;
@@ -42,6 +44,9 @@ export default function DetalleServicio() {
   if (error && !s) return <div className="p-6 text-sm text-red-700">{error}</div>;
   if (!s) return <div className="h-64 flex items-center justify-center"><Loader2 className="animate-spin text-gray-400" /></div>;
   const cerrado = s.estado === 'finalizado' || s.estado === 'cancelado';
+  const direccion = [s.cliente_direccion, s.cliente_localidad].filter(Boolean).join(', ');
+  const wa = numeroWhatsapp(s.cliente_telefono);
+  const btnContacto = 'h-12 rounded-xl border border-gray-300 bg-white text-sm font-semibold flex items-center justify-center gap-1.5 active:bg-gray-100';
 
   return (
     <div className="p-3 sm:p-4 xl:p-6 space-y-4 max-w-[1200px] mx-auto" data-section="crm" data-testid="detalle-servicio">
@@ -69,13 +74,47 @@ export default function DetalleServicio() {
         {s.estado === 'cancelado' && s.motivo_cancelacion && <p className="mt-2 text-sm text-gray-700">Cancelado: {s.motivo_cancelacion}</p>}
       </div>
 
+      {/* Celular: lo que necesita el técnico al llegar al domicilio (en desktop se ve en las tarjetas de siempre) */}
+      {puede && !cerrado && (
+        <section className="lg:hidden bg-white rounded-2xl border border-teal-600 shadow-lg p-3 space-y-3" data-testid="en-el-domicilio">
+          <div className="flex items-center gap-2">
+            <Home size={16} className="text-teal-700" />
+            <h2 className="text-xs font-extrabold uppercase tracking-wide text-teal-800">En el domicilio</h2>
+          </div>
+          <div>
+            <p className="text-base font-bold text-gray-900">{s.cliente_nombre}</p>
+            {direccion && <p className="text-sm text-gray-700">{direccion}</p>}
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            {s.cliente_telefono
+              ? <a href={`tel:${s.cliente_telefono}`} className={cn(btnContacto, 'text-gray-800')}><Phone size={16} /> Llamar</a>
+              : <span className={cn(btnContacto, 'text-gray-400 bg-gray-50')}><Phone size={16} /> Llamar</span>}
+            {wa
+              ? <a href={`https://wa.me/${wa}`} target="_blank" rel="noopener noreferrer" className={cn(btnContacto, 'text-green-800')}><MessageCircle size={16} /> WhatsApp</a>
+              : <span className={cn(btnContacto, 'text-gray-400 bg-gray-50')}><MessageCircle size={16} /> WhatsApp</span>}
+            {direccion
+              ? <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(direccion)}`} target="_blank" rel="noopener noreferrer"
+                  className={cn(btnContacto, 'text-blue-800')}><MapaIcon size={16} /> Mapa</a>
+              : <span className={cn(btnContacto, 'text-gray-400 bg-gray-50')}><MapaIcon size={16} /> Mapa</span>}
+          </div>
+          <div className="rounded-xl bg-gray-50 border border-gray-200 px-3 py-2 space-y-1">
+            <p className="text-sm font-semibold text-gray-900 flex items-center gap-1.5"><Package size={14} className="text-teal-700 shrink-0" /> {s.producto_descripcion ?? 'Sin producto vinculado'}</p>
+            <p className="text-sm text-gray-800 whitespace-pre-wrap break-words line-clamp-4"><b className="text-gray-600 font-semibold">Problema:</b> {s.problema}</p>
+          </div>
+          <button type="button" onClick={() => setEnSitio(true)} data-testid="iniciar-visita"
+            className="w-full h-14 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-base font-bold flex items-center justify-center gap-2">
+            <PlayCircle size={20} /> Iniciar visita
+          </button>
+        </section>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_380px] gap-4 items-start">
         <div className="space-y-4 min-w-0">
           <Tarjeta titulo="Problema informado">
             <p className="text-[15px] leading-relaxed text-gray-900 whitespace-pre-wrap break-words">{s.problema}</p>
             {s.adjuntos.length > 0 && <div className="mt-3"><AdjuntosGrid urls={s.adjuntos} size="lg" /></div>}
           </Tarjeta>
-          <Visitas s={s} puede={puede} onCambio={cargar} />
+          <Visitas s={s} puede={puede} onCambio={cargar} onEnSitio={() => setEnSitio(true)} />
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
             <PanelCobro s={s} puede={puede} onCambio={cargar} />
             <PanelProveedor s={s} puede={puede} onCambio={cargar} />
@@ -130,6 +169,7 @@ export default function DetalleServicio() {
         </div>
       </div>
 
+      {enSitio && <VisitaEnSitio servicio={s} onClose={() => setEnSitio(false)} onTerminada={cargar} />}
       {editando && <NuevoServicio servicio={s} onClose={() => setEditando(false)} onGuardado={() => { setEditando(false); cargar(); }} />}
     </div>
   );
@@ -154,7 +194,7 @@ const RESULTADO_LABEL: Record<Intervencion['resultado'], string> = {
 
 // Las visitas del técnico, la más nueva arriba. Cada una se firma en el momento (o después) y su ficha en PDF se
 // manda al cliente por WhatsApp; firmada ya no se modifica.
-function Visitas({ s, puede, onCambio }: { s: ServicioConIntervenciones; puede: boolean; onCambio: () => void }) {
+function Visitas({ s, puede, onCambio, onEnSitio }: { s: ServicioConIntervenciones; puede: boolean; onCambio: () => void; onEnSitio: () => void }) {
   const [form, setForm] = useState<{ visita?: Intervencion } | null>(null);
   const [firmando, setFirmando] = useState<Intervencion | null>(null);
   const [ofrecerFirma, setOfrecerFirma] = useState<string | null>(null);
@@ -186,7 +226,10 @@ function Visitas({ s, puede, onCambio }: { s: ServicioConIntervenciones; puede: 
   return (
     <Tarjeta titulo="Visitas" icono={<History size={16} className="text-teal-700" />}
       acciones={puede && abierto && (
-        <button onClick={() => setForm({})} className={cn(btnPrim, 'h-10 sm:h-9 px-3 text-xs')} data-testid="registrar-visita"><Plus size={14} /> Registrar visita</button>
+        <div className="flex gap-2">
+          <button onClick={onEnSitio} className={cn(btnSec, 'hidden lg:inline-flex h-9 px-3 text-xs')} data-testid="visita-domicilio"><Home size={14} /> Visita en el domicilio</button>
+          <button onClick={() => setForm({})} className={cn(btnPrim, 'h-10 sm:h-9 px-3 text-xs')} data-testid="registrar-visita"><Plus size={14} /> Registrar visita</button>
+        </div>
       )}>
       {visitas.length === 0 && <p className="text-sm text-gray-600">Todavía no se registró ninguna visita.</p>}
       <div className="space-y-3">
@@ -203,7 +246,17 @@ function Visitas({ s, puede, onCambio }: { s: ServicioConIntervenciones; puede: 
               </span>
             </div>
             {v.problema_encontrado && <p className="mt-2 text-sm text-gray-800"><b className="text-gray-600 font-semibold">Encontrado:</b> {v.problema_encontrado}</p>}
-            <p className="mt-1 text-sm text-gray-900 whitespace-pre-wrap">{v.trabajo_detalle}</p>
+            {v.tareas?.length > 0 && (
+              <ul className="mt-1 space-y-0.5" data-testid="visita-tareas">
+                {v.tareas.map((t, i) => <li key={i} className="flex gap-1.5 text-sm text-gray-900"><Check size={15} className="text-emerald-600 shrink-0 mt-0.5" /> {t.texto}</li>)}
+              </ul>
+            )}
+            {duracionVisitaMin(v) != null && v.hora_inicio && v.hora_fin && (
+              <p className="mt-1 text-xs text-gray-600">Llegada {horaCorta(v.hora_inicio)} · Salida {horaCorta(v.hora_fin)} · Duración {duracionVisitaMin(v)} min</p>
+            )}
+            {v.trabajo_detalle !== v.tareas?.map(t => t.texto).join('. ') && (
+              <p className="mt-1 text-sm text-gray-900 whitespace-pre-wrap">{v.trabajo_detalle}</p>
+            )}
             {v.materiales.length > 0 && <p className="mt-1 text-xs text-gray-700">Repuestos: {v.materiales.map(m => `${m.cantidad} × ${m.descripcion}`).join(', ')}</p>}
             {(v.fotos_antes.length > 0 || v.fotos_despues.length > 0) && (
               <div className="mt-2 flex flex-wrap gap-4">

@@ -374,6 +374,18 @@ const HELP_CONTENT: Record<HelpTopic, HelpTopicData> = {
         warning: 'Cliente sin teléfono cargado: no se crea el seguimiento. Cargá el teléfono en su ficha.',
       },
       {
+        id: 'visita-domicilio',
+        emoji: '🛠️',
+        title: 'Visita en el domicilio (celular)',
+        steps: [
+          { text: 'Post venta → Garantías y servicios → abrí la ficha: arriba están Llamar, WhatsApp y Mapa' },
+          { text: '"Iniciar visita": tildá las tareas hechas, sumá repuestos y fotos, y tocá Siguiente' },
+          { text: 'Contá cómo quedó (resuelto, otra visita o falta repuesto) y si es con o sin cargo' },
+          { text: 'El cliente marca conforme, aclara nombre y firma con el dedo; "Confirmar visita" y listo' },
+        ],
+        tip: 'Después de confirmar podés mandarle el comprobante por WhatsApp. Si no puede firmar, tocá "El cliente no puede firmar".',
+      },
+      {
         id: 'servicios',
         emoji: '🔧',
         title: 'Garantías y servicios',

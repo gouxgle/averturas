@@ -1091,6 +1091,8 @@ export interface ServicioPDF {
   problema_encontrado: string | null;
   trabajo_tipo: string;         // etiqueta
   trabajo_detalle: string;
+  tareas?: { texto: string }[];                  // tareas realizadas (lista con tilde)
+  hora_inicio?: string | null; hora_fin?: string | null;   // llegada / salida del técnico (ISO)
   materiales: { descripcion: string; cantidad: number }[];
   fotos_antes: string[]; fotos_despues: string[];
   observaciones: string | null; pendientes: string | null;
@@ -1111,6 +1113,17 @@ function buildServicioHTML(d: ServicioPDF, empresa: EmpresaPDF): string {
       ${cuerpo}
     </div>`;
   const texto = (t: string | null) => `<div style="font-size:11.5px;color:#222;white-space:pre-wrap;line-height:1.45;">${esc(t)}</div>`;
+  const tareas = d.tareas ?? [];
+  const tareasHtml = tareas.length
+    ? `<div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:#888;margin-bottom:3px;">Tareas realizadas</div>
+       <ul style="list-style:none;font-size:11.5px;color:#222;line-height:1.5;margin-bottom:${d.trabajo_detalle ? '6px' : '0'};">${tareas.map(t => `<li>&#10003; ${esc(t.texto)}</li>`).join('')}</ul>` : '';
+  const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Argentina/Buenos_Aires' });
+  const minutos = d.hora_inicio && d.hora_fin ? Math.round((new Date(d.hora_fin).getTime() - new Date(d.hora_inicio).getTime()) / 60000) : null;
+  const horarioHtml = d.hora_inicio || d.hora_fin
+    ? `<div style="font-size:10.5px;color:#555;margin-bottom:${d.trabajo_detalle ? '6px' : '0'};">${[
+        d.hora_inicio ? `Llegada ${esc(hhmm(d.hora_inicio))}` : '', d.hora_fin ? `Salida ${esc(hhmm(d.hora_fin))}` : '',
+        minutos != null && minutos >= 0 ? `Duraci&oacute;n ${esc(minutos)} min` : '']
+        .filter(Boolean).join(' &middot; ')}</div>` : '';
   const fotos = (urls: string[]) => urls.map(uploadDataURI).filter(Boolean).slice(0, 4)
     .map(src => `<img src="${src}" style="width:150px;height:110px;object-fit:cover;border-radius:6px;border:1px solid #ddd;">`).join('');
   const fotosAntes = fotos(d.fotos_antes), fotosDespues = fotos(d.fotos_despues);
@@ -1158,7 +1171,7 @@ function buildServicioHTML(d: ServicioPDF, empresa: EmpresaPDF): string {
 
   ${bloque('Problema informado por el cliente', texto(d.problema_informado))}
   ${d.problema_encontrado ? bloque('Problema encontrado', texto(d.problema_encontrado)) : ''}
-  ${bloque(`Trabajo realizado &mdash; ${esc(d.trabajo_tipo)}`, texto(d.trabajo_detalle))}
+  ${bloque(`Trabajo realizado &mdash; ${esc(d.trabajo_tipo)}`, `${tareasHtml}${horarioHtml}${d.trabajo_detalle ? texto(d.trabajo_detalle) : ''}`)}
   ${d.materiales.length ? bloque('Repuestos y materiales', `<ul style="font-size:11.5px;color:#222;padding-left:16px;">${d.materiales.map(m => `<li>${esc(m.cantidad)} &times; ${esc(m.descripcion)}</li>`).join('')}</ul>`) : ''}
   ${fotosAntes || fotosDespues ? bloque('Fotos', `<div style="display:flex;gap:14px;flex-wrap:wrap;">
     ${fotosAntes ? `<div><div style="font-size:10.5px;color:#555;margin-bottom:3px;">Antes</div><div style="display:flex;gap:6px;flex-wrap:wrap;">${fotosAntes}</div></div>` : ''}

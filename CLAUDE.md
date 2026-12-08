@@ -679,7 +679,11 @@ filtra por vencimiento. Entradas: ficha de cliente, presupuesto rechazado/vencid
   Tarea espejo `tipo_accion='servicio'` (`sincronizarTareaServicio`): reprogramar desde la Agenda mueve la visita;
   completarla pasa a en proceso; al cargar una visita la tarea queda hecha y se suelta (`tarea_id = NULL`). Cada visita
   se firma (conforme / con observaciones, `FirmaServicio` sobre `FirmaDigital`); **firmada no se modifica** (409) y si
-  resolvió el problema finaliza el servicio. PDF `generarPDFServicio` (desde la base) + `enviarWhatsappPdf`. Cobro: recibo
+  resolvió el problema finaliza el servicio. **Visita en el domicilio** (`VisitaEnSitio`, tarjeta "En el domicilio" de la ficha
+  en celular): 3 pasos (tareas de `TAREAS_SUGERIDAS` / resultado / firma) y `POST /:id/intervenciones/en-sitio` crea y firma
+  en una transacción (`crearIntervencion` + `firmarIntervencion`, las mismas de la carga desde la oficina); guarda
+  `tareas` jsonb `[{texto}]`, `hora_inicio` (al abrir) y `hora_fin`; una visita necesita tareas o `trabajo_detalle` (si
+  falta, el servidor lo arma uniendo las tareas). PDF `generarPDFServicio` (desde la base) + `enviarWhatsappPdf`. Cobro: recibo
   directo (`recibos.servicio_tecnico_id`) o presupuesto precargado (`operaciones.servicio_tecnico_id`, vía `state` como la
   visita de relevamiento). Reclamo al proveedor: incidencia `REC-` sobre el `pedido_item` de la OC original
   (`operacion_item_id`) o SC `origen='garantia'`. Al finalizar, tarea `seguimiento` de reconsulta

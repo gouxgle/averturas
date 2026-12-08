@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ClipboardCheck, Loader2, Plus, Trash2 } from 'lucide-react';
+import { ClipboardCheck, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { toastApiError } from '@/lib/apiError';
@@ -7,9 +7,11 @@ import { cn, fechaDiaAR } from '@/lib/utils';
 import { useAuth } from '@/hooks/useAuth';
 import { AdjuntosGrid, DropzoneAdjuntos } from '@/components/Adjuntos';
 import {
-  TRABAJO_TIPO, ENDPOINT_ADJUNTOS_SERVICIO, ACCEPT_ADJUNTOS_SERVICIO, type Intervencion, type TrabajoTipo, type TipoServicio,
+  TRABAJO_TIPO, ENDPOINT_ADJUNTOS_SERVICIO, ACCEPT_ADJUNTOS_SERVICIO, materialesParaApi, materialesValidos, type FilaMaterial, type Intervencion, type TrabajoTipo, type TipoServicio,
 } from '@/lib/servicios';
 import { ModalBase } from './ModalBase';
+import { TareasSelector } from './TareasSelector';
+import { MaterialesEditor } from './MaterialesEditor';
 import { areaCls, btnPrim, btnSec, campoCls, etiquetaCls } from './estilos';
 
 type Resultado = Intervencion['resultado'];
@@ -36,7 +38,8 @@ export function ModalIntervencion({ servicioId, tipoServicio, responsableId, res
   const [encontrado, setEncontrado] = useState(visita?.problema_encontrado ?? '');
   const [trabajoTipo, setTrabajoTipo] = useState<TrabajoTipo | null>(visita?.trabajo_tipo ?? null);
   const [detalle, setDetalle] = useState(visita?.trabajo_detalle ?? '');
-  const [materiales, setMateriales] = useState<{ descripcion: string; cantidad: string }[]>(
+  const [tareas, setTareas] = useState<string[]>(visita?.tareas?.map(t => t.texto) ?? []);
+  const [materiales, setMateriales] = useState<FilaMaterial[]>(
     visita?.materiales.map(m => ({ descripcion: m.descripcion, cantidad: String(m.cantidad) })) ?? []);
   const [antes, setAntes] = useState<string[]>(visita?.fotos_antes ?? []);
   const [despues, setDespues] = useState<string[]>(visita?.fotos_despues ?? []);
@@ -46,17 +49,17 @@ export function ModalIntervencion({ servicioId, tipoServicio, responsableId, res
   const [resultado, setResultado] = useState<Resultado | null>(visita?.resultado ?? null);
   const [guardando, setGuardando] = useState(false);
 
-  const matsValidos = materiales.filter(m => m.descripcion.trim());
-  const completo = !!trabajoTipo && detalle.trim().length >= 3 && !!resultado && !!fecha
-    && matsValidos.every(m => Number(m.cantidad) > 0) && (tecnico !== OTRO || tecnicoNombre.trim().length > 0);
+  const completo = !!trabajoTipo && (detalle.trim().length >= 3 || tareas.length > 0) && !!resultado && !!fecha
+    && materialesValidos(materiales) && (tecnico !== OTRO || tecnicoNombre.trim().length > 0);
 
   async function guardar() {
     if (!completo || guardando) return;
     setGuardando(true);
     const body = {
       fecha, tecnico_id: tecnico && tecnico !== OTRO ? tecnico : null, tecnico_nombre: tecnico === OTRO ? tecnicoNombre.trim() : null,
-      problema_encontrado: encontrado.trim() || null, trabajo_tipo: trabajoTipo, trabajo_detalle: detalle.trim(),
-      materiales: matsValidos.map(m => ({ descripcion: m.descripcion.trim(), cantidad: Number(m.cantidad) })),
+      problema_encontrado: encontrado.trim() || null, trabajo_tipo: trabajoTipo, trabajo_detalle: detalle.trim() || null,
+      tareas: tareas.map(texto => ({ texto })), hora_inicio: visita?.hora_inicio ?? null, hora_fin: visita?.hora_fin ?? null,
+      materiales: materialesParaApi(materiales),
       fotos_antes: antes, fotos_despues: despues, observaciones: observaciones.trim() || null, pendientes: pendientes.trim() || null,
       con_cargo: conCargo, resultado,
     };
@@ -117,6 +120,11 @@ export function ModalIntervencion({ servicioId, tipoServicio, responsableId, res
       </div>
 
       <div>
+        <p className={etiquetaCls}>Tareas realizadas</p>
+        <div className="mt-1"><TareasSelector tareas={tareas} onChange={setTareas} /></div>
+      </div>
+
+      <div>
         <p className={etiquetaCls}>Trabajo realizado</p>
         <div className="mt-1 grid grid-cols-2 sm:grid-cols-5 gap-1.5">
           {(Object.keys(TRABAJO_TIPO) as TrabajoTipo[]).map(k => (
@@ -127,25 +135,12 @@ export function ModalIntervencion({ servicioId, tipoServicio, responsableId, res
           ))}
         </div>
         <textarea value={detalle} onChange={e => setDetalle(e.target.value)} rows={3} maxLength={4000} aria-label="Detalle del trabajo"
-          placeholder="Ej.: Se cambiaron las ruedas inferiores y se reguló la hoja" className={cn(areaCls, 'mt-2')} />
+          placeholder={tareas.length ? 'Detalle (opcional: ya tildaste tareas)' : 'Ej.: Se cambiaron las ruedas inferiores y se reguló la hoja'} className={cn(areaCls, 'mt-2')} />
       </div>
 
       <div>
         <p className={etiquetaCls}>Repuestos o materiales usados</p>
-        <div className="mt-1 space-y-2">
-          {materiales.map((m, i) => (
-            <div key={i} className="flex gap-2">
-              <input value={m.descripcion} onChange={e => setMateriales(a => a.map((x, j) => j === i ? { ...x, descripcion: e.target.value } : x))}
-                maxLength={200} placeholder="Repuesto o material" aria-label="Repuesto" className={cn(campoCls, 'flex-1')} />
-              <input value={m.cantidad} onChange={e => setMateriales(a => a.map((x, j) => j === i ? { ...x, cantidad: e.target.value } : x))}
-                type="number" min="0.01" step="0.01" aria-label="Cantidad" className={cn(campoCls, 'w-20 sm:w-24')} />
-              <button type="button" onClick={() => setMateriales(a => a.filter((_, j) => j !== i))} aria-label="Quitar"
-                className="h-11 sm:h-10 w-11 sm:w-10 shrink-0 rounded-lg border border-gray-300 text-gray-500 hover:text-red-600 flex items-center justify-center"><Trash2 size={15} /></button>
-            </div>
-          ))}
-          <button type="button" onClick={() => setMateriales(a => [...a, { descripcion: '', cantidad: '1' }])}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-800 hover:underline"><Plus size={14} /> Agregar repuesto</button>
-        </div>
+        <div className="mt-1"><MaterialesEditor materiales={materiales} onChange={setMateriales} /></div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

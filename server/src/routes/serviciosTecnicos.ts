@@ -470,7 +470,10 @@ const IntervencionSchema = z.object({
   tecnico_nombre: zTexto(120).nullish(),
   problema_encontrado: zTexto(4000).nullish(),
   trabajo_tipo: z.enum(['ajuste', 'reparacion', 'cambio_pieza', 'reemplazo_completo', 'otro']),
-  trabajo_detalle: zTexto(4000).min(3, 'Contá qué trabajo se hizo'),
+  trabajo_detalle: zTexto(4000).nullish(),
+  tareas: z.array(z.object({ texto: zTexto(200).min(1) })).max(40).default([]),
+  hora_inicio: z.string().datetime({ offset: true }).nullish(),
+  hora_fin: z.string().datetime({ offset: true }).nullish(),
   materiales: z.array(z.object({ descripcion: zTexto(200).min(1), cantidad: z.number().positive().max(100000) })).max(50).default([]),
   fotos_antes: Fotos.default([]),
   fotos_despues: Fotos.default([]),
@@ -478,13 +481,19 @@ const IntervencionSchema = z.object({
   pendientes: zTexto(4000).nullish(),
   con_cargo: z.boolean(),
   resultado: z.enum(['resuelto', 'nueva_visita', 'pendiente_repuesto']),
-});
+}).refine(b => (b.trabajo_detalle?.length ?? 0) >= 3 || b.tareas.length > 0,
+  { message: 'Contá qué trabajo se hizo o tildá al menos una tarea', path: ['trabajo_detalle'] });
 type IntervencionBody = z.infer<typeof IntervencionSchema>;
+
+/** El detalle del trabajo: lo escrito o, si solo se tildaron tareas, las tareas unidas. */
+const detalleDeVisita = (b: IntervencionBody) =>
+  (b.trabajo_detalle?.length ?? 0) >= 3 ? b.trabajo_detalle! : b.tareas.map(t => t.texto).join('. ');
 
 const valoresIntervencion = (b: IntervencionBody) => [
   b.fecha, b.tecnico_id ?? null, b.tecnico_id ? null : (b.tecnico_nombre?.trim() || null), b.problema_encontrado?.trim() || null,
-  b.trabajo_tipo, b.trabajo_detalle, JSON.stringify(b.materiales), JSON.stringify(b.fotos_antes), JSON.stringify(b.fotos_despues),
+  b.trabajo_tipo, detalleDeVisita(b), JSON.stringify(b.materiales), JSON.stringify(b.fotos_antes), JSON.stringify(b.fotos_despues),
   b.observaciones?.trim() || null, b.pendientes?.trim() || null, b.con_cargo, b.resultado,
+  JSON.stringify(b.tareas), b.hora_inicio ?? null, b.hora_fin ?? null,
 ];
 
 /**
@@ -502,6 +511,30 @@ async function aplicarResultadoVisita(q: { query: typeof db.query }, servicioId:
      WHERE id = $1`, [servicioId, resultado === 'resuelto' ? 'en_proceso' : 'pendiente_repuesto']);
 }
 
+type Q = { query: typeof db.query };
+
+/** Crea la visita (dentro de la transacción del llamador) y actualiza el servicio. Devuelve el error o la visita. */
+async function crearIntervencion(q: Q, id: string, b: IntervencionBody, userId: string) {
+  const { rows: [s] } = await q.query(`SELECT numero, estado FROM servicios_tecnicos WHERE id = $1 FOR UPDATE`, [id]);
+  if (!s) return { error: 'Servicio no encontrado', status: 404 as const };
+  if (['finalizado', 'cancelado'].includes(s.estado)) {
+    return { error: 'El servicio está cerrado: reabrilo para cargar otra visita', status: 409 as const };
+  }
+  const { rows: [i] } = await q.query(`
+    INSERT INTO servicio_intervenciones (servicio_id, orden, fecha, tecnico_id, tecnico_nombre, problema_encontrado, trabajo_tipo,
+      trabajo_detalle, materiales, fotos_antes, fotos_despues, observaciones, pendientes, con_cargo, resultado, tareas, hora_inicio,
+      hora_fin, created_by)
+    SELECT $1, COALESCE(MAX(orden), 0) + 1, $2::date, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10::jsonb, $11, $12, $13, $14,
+           $15::jsonb, $16, $17, $18
+      FROM servicio_intervenciones WHERE servicio_id = $1
+    RETURNING id, orden`, [id, ...valoresIntervencion(b), userId]);
+  await aplicarResultadoVisita(q, id, b.resultado);
+  return { i, numero: s.numero as string };
+}
+
+const detalleActividad = (b: IntervencionBody, orden: number) =>
+  `Visita ${orden}: ${TRABAJO_LABEL[b.trabajo_tipo]} — ${RESULTADO_LABEL[b.resultado]}`;
+
 // POST /:id/intervenciones — lo que hizo el técnico en una visita
 serviciosTecnicos.post('/:id/intervenciones', async (c) => {
   if (!noConsulta(c)) return c.json(SOLO_CONSULTA, 403);
@@ -512,23 +545,12 @@ serviciosTecnicos.post('/:id/intervenciones', async (c) => {
   const client = await db.connect();
   try {
     await client.query('BEGIN');
-    const { rows: [s] } = await client.query(`SELECT numero, estado FROM servicios_tecnicos WHERE id = $1 FOR UPDATE`, [id]);
-    if (!s) { await client.query('ROLLBACK'); return c.json({ error: 'Servicio no encontrado' }, 404); }
-    if (['finalizado', 'cancelado'].includes(s.estado)) {
-      await client.query('ROLLBACK');
-      return c.json({ error: 'El servicio está cerrado: reabrilo para cargar otra visita' }, 409);
-    }
-    const { rows: [i] } = await client.query(`
-      INSERT INTO servicio_intervenciones (servicio_id, orden, fecha, tecnico_id, tecnico_nombre, problema_encontrado, trabajo_tipo,
-        trabajo_detalle, materiales, fotos_antes, fotos_despues, observaciones, pendientes, con_cargo, resultado, created_by)
-      SELECT $1, COALESCE(MAX(orden), 0) + 1, $2::date, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10::jsonb, $11, $12, $13, $14, $15
-        FROM servicio_intervenciones WHERE servicio_id = $1
-      RETURNING id, orden`, [id, ...valoresIntervencion(b), c.get('user').id]);
-    await aplicarResultadoVisita(client, id, b.resultado);
+    const r = await crearIntervencion(client, id, b, c.get('user').id);
+    if ('error' in r) { await client.query('ROLLBACK'); return c.json({ error: r.error }, r.status); }
     await client.query('COMMIT');
-    registrarActividad(c, { entidad: 'servicio_tecnico', entidad_id: id, entidad_numero: s.numero, accion: 'editar',
-      detalle: `Visita ${i.orden}: ${TRABAJO_LABEL[b.trabajo_tipo]} — ${RESULTADO_LABEL[b.resultado]}` });
-    return c.json(i, 201);
+    registrarActividad(c, { entidad: 'servicio_tecnico', entidad_id: id, entidad_numero: r.numero, accion: 'editar',
+      detalle: detalleActividad(b, r.i.orden) });
+    return c.json(r.i, 201);
   } catch (err) {
     await client.query('ROLLBACK');
     throw err;
@@ -563,7 +585,8 @@ serviciosTecnicos.put('/:id/intervenciones/:iid', async (c) => {
     await client.query(`
       UPDATE servicio_intervenciones SET fecha = $2::date, tecnico_id = $3, tecnico_nombre = $4, problema_encontrado = $5,
         trabajo_tipo = $6, trabajo_detalle = $7, materiales = $8::jsonb, fotos_antes = $9::jsonb, fotos_despues = $10::jsonb,
-        observaciones = $11, pendientes = $12, con_cargo = $13, resultado = $14, updated_at = now()
+        observaciones = $11, pendientes = $12, con_cargo = $13, resultado = $14, tareas = $15::jsonb, hora_inicio = $16,
+        hora_fin = $17, updated_at = now()
       WHERE id = $1`, [iid, ...valoresIntervencion(b)]);
     // Si es la última visita y el servicio sigue abierto, el estado acompaña al resultado corregido
     if (r.i.orden === r.i.ultima && ['en_proceso', 'pendiente_repuesto'].includes(r.i.estado)) {
@@ -605,12 +628,43 @@ serviciosTecnicos.delete('/:id/intervenciones/:iid', async (c) => {
 const FirmaSchema = z.object({
   firma_url: z.string().startsWith('/uploads/').max(300).nullish(),
   sin_firma_motivo: zTexto(300).nullish(),
-  recibio_nombre: zTexto(120).min(2, 'Indicá quién recibió el servicio'),
+  // Con firma hay que decir quién firmó; si el cliente no está (sin firma) alcanza con el motivo.
+  recibio_nombre: zTexto(120).nullish(),
   recibio_dni: z.string().regex(/^\d{7,11}$/, 'DNI inválido').nullish(),
   conformidad: z.enum(['conforme', 'con_observaciones']),
   conformidad_obs: zTexto(2000).nullish(),
 }).refine(b => !!b.firma_url || !!b.sin_firma_motivo?.trim(), { message: 'Falta la firma o el motivo por el que no firma' })
+  .refine(b => !b.firma_url || (b.recibio_nombre?.trim().length ?? 0) >= 2, { message: 'Indicá quién recibió el servicio' })
   .refine(b => b.conformidad === 'conforme' || !!b.conformidad_obs?.trim(), { message: 'Escribí las observaciones del cliente' });
+
+type FirmaBody = z.infer<typeof FirmaSchema>;
+
+/** Firma la visita (dentro de la transacción del llamador). Si resolvió el problema, el servicio queda finalizado. */
+async function firmarIntervencion(q: Q, id: string, iid: string, b: FirmaBody, userId: string) {
+  const r = await intervencionEditable(q, id, iid);
+  if ('error' in r) return { error: r.error, status: r.status };
+  const { rows: [i] } = await q.query(`
+    UPDATE servicio_intervenciones SET firma_url = $2, sin_firma_motivo = $3, recibio_nombre = $4, recibio_dni = $5,
+      conformidad = $6, conformidad_obs = $7, firmada_at = now(), updated_at = now()
+    WHERE id = $1 RETURNING resultado, orden`,
+    [iid, b.firma_url ?? null, b.firma_url ? null : b.sin_firma_motivo!.trim(), b.recibio_nombre?.trim() || null, b.recibio_dni ?? null,
+     b.conformidad, b.conformidad === 'conforme' ? null : b.conformidad_obs!.trim()]);
+  const { rows: [s] } = await q.query(`SELECT cliente_id, operacion_id, estado FROM servicios_tecnicos WHERE id = $1`, [id]);
+  const finaliza = i.resultado === 'resuelto' && r.i.orden === r.i.ultima && !['finalizado', 'cancelado'].includes(s.estado);
+  if (finaliza) {
+    await q.query(`UPDATE servicios_tecnicos SET estado = 'finalizado', finalizado_at = now(), updated_at = now() WHERE id = $1`, [id]);
+    await sincronizarTareaServicio(q, id);
+    await programarRecontacto(q, id, userId);
+  }
+  await q.query(`INSERT INTO interacciones (cliente_id, operacion_id, tipo, descripcion, created_by) VALUES ($1, $2, 'nota', $3, $4)`,
+    [s.cliente_id, s.operacion_id,
+     `Servicio ${r.i.numero}, visita ${i.orden}: ${b.conformidad === 'conforme' ? 'recibido conforme' : `recibido con observaciones (${b.conformidad_obs})`}`
+       + ` — ${b.firma_url ? `firmó ${b.recibio_nombre}` : `sin firma: ${b.sin_firma_motivo}`}${finaliza ? '. Servicio finalizado.' : ''}`,
+     userId]);
+  return { numero: r.i.numero as string, orden: i.orden as number, finaliza };
+}
+
+const detalleFirma = (b: FirmaBody, orden: number) => `Visita ${orden}: ${b.conformidad === 'conforme' ? 'conforme' : 'con observaciones'}`;
 
 // POST /:id/intervenciones/:iid/firmar — conformidad del cliente en el celular. Deja constancia del servicio recibido
 // (no impide reclamos futuros). Si la visita resolvió el problema, el servicio queda finalizado.
@@ -623,30 +677,12 @@ serviciosTecnicos.post('/:id/intervenciones/:iid/firmar', async (c) => {
   const client = await db.connect();
   try {
     await client.query('BEGIN');
-    const r = await intervencionEditable(client, id, iid);
+    const r = await firmarIntervencion(client, id, iid, b, c.get('user').id);
     if ('error' in r) { await client.query('ROLLBACK'); return c.json({ error: r.error }, r.status); }
-    const { rows: [i] } = await client.query(`
-      UPDATE servicio_intervenciones SET firma_url = $2, sin_firma_motivo = $3, recibio_nombre = $4, recibio_dni = $5,
-        conformidad = $6, conformidad_obs = $7, firmada_at = now(), updated_at = now()
-      WHERE id = $1 RETURNING resultado, orden`,
-      [iid, b.firma_url ?? null, b.firma_url ? null : b.sin_firma_motivo!.trim(), b.recibio_nombre, b.recibio_dni ?? null,
-       b.conformidad, b.conformidad === 'conforme' ? null : b.conformidad_obs!.trim()]);
-    const { rows: [s] } = await client.query(`SELECT cliente_id, operacion_id, estado FROM servicios_tecnicos WHERE id = $1`, [id]);
-    const finaliza = i.resultado === 'resuelto' && r.i.orden === r.i.ultima && !['finalizado', 'cancelado'].includes(s.estado);
-    if (finaliza) {
-      await client.query(`UPDATE servicios_tecnicos SET estado = 'finalizado', finalizado_at = now(), updated_at = now() WHERE id = $1`, [id]);
-      await sincronizarTareaServicio(client, id);
-      await programarRecontacto(client, id, c.get('user').id);
-    }
-    await client.query(`INSERT INTO interacciones (cliente_id, operacion_id, tipo, descripcion, created_by) VALUES ($1, $2, 'nota', $3, $4)`,
-      [s.cliente_id, s.operacion_id,
-       `Servicio ${r.i.numero}, visita ${i.orden}: ${b.conformidad === 'conforme' ? 'recibido conforme' : `recibido con observaciones (${b.conformidad_obs})`}`
-         + ` — ${b.firma_url ? `firmó ${b.recibio_nombre}` : `sin firma: ${b.sin_firma_motivo}`}${finaliza ? '. Servicio finalizado.' : ''}`,
-       c.get('user').id]);
     await client.query('COMMIT');
-    registrarActividad(c, { entidad: 'servicio_tecnico', entidad_id: id, entidad_numero: r.i.numero, accion: 'firmar',
-      detalle: `Visita ${i.orden}: ${b.conformidad === 'conforme' ? 'conforme' : 'con observaciones'}` });
-    return c.json({ ok: true, finalizado: finaliza });
+    registrarActividad(c, { entidad: 'servicio_tecnico', entidad_id: id, entidad_numero: r.numero, accion: 'firmar',
+      detalle: detalleFirma(b, r.orden) });
+    return c.json({ ok: true, finalizado: r.finaliza });
   } catch (err) {
     await client.query('ROLLBACK');
     throw err;
@@ -654,6 +690,41 @@ serviciosTecnicos.post('/:id/intervenciones/:iid/firmar', async (c) => {
     client.release();
   }
 });
+
+// POST /:id/intervenciones/en-sitio — el técnico en el domicilio: crea la visita y la firma en una sola transacción.
+// Sin firma (cliente ausente o que no puede firmar) → `firma.sin_firma_motivo`, igual que el camino de /firmar.
+const EnSitioSchema = z.object({ visita: IntervencionSchema, firma: FirmaSchema });
+serviciosTecnicos.post('/:id/intervenciones/en-sitio', async (c) => {
+  if (!noConsulta(c)) return c.json(SOLO_CONSULTA, 403);
+  const id = c.req.param('id');
+  if (!uuid.safeParse(id).success) return c.json({ error: 'Id inválido' }, 422);
+  const body = await validateBody(c, EnSitioSchema);
+  if (body instanceof Response) return body;
+  const visita = { ...body.visita, hora_fin: body.visita.hora_fin ?? new Date().toISOString() };
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const cr = await crearIntervencion(client, id, visita, c.get('user').id);
+    if ('error' in cr) { await client.query('ROLLBACK'); return c.json({ error: cr.error }, cr.status); }
+    const fr = await firmarIntervencion(client, id, cr.i.id, body.firma, c.get('user').id);
+    if ('error' in fr) { await client.query('ROLLBACK'); return c.json({ error: fr.error }, fr.status); }
+    await client.query('COMMIT');
+    registrarActividad(c, { entidad: 'servicio_tecnico', entidad_id: id, entidad_numero: cr.numero, accion: 'editar',
+      detalle: `${detalleActividad(visita, cr.i.orden)} (en el domicilio)` });
+    registrarActividad(c, { entidad: 'servicio_tecnico', entidad_id: id, entidad_numero: cr.numero, accion: 'firmar',
+      detalle: detalleFirma(body.firma, cr.i.orden) });
+    return c.json({ id: cr.i.id, orden: cr.i.orden, finalizado: fr.finaliza }, 201);
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+});
+
+/** El detalle que escribió el técnico: si es el armado a partir de las tareas, no se repite en el PDF. */
+const detalleEscrito = (d: { trabajo_detalle: string; tareas?: { texto: string }[] }) =>
+  d.tareas?.length && d.trabajo_detalle === d.tareas.map(t => t.texto).join('. ') ? '' : d.trabajo_detalle;
 
 /** Arma el PDF de la ficha de una visita, siempre desde la base. */
 async function pdfDeVisita(servicioId: string, iid: string) {
@@ -678,7 +749,8 @@ async function pdfDeVisita(servicioId: string, iid: string) {
     producto: d.producto_descripcion,
     referencias: [d.operacion_numero?.replace(/^OP-/, 'PRO-'), d.remito_numero ? `Remito ${d.remito_numero}` : null].filter(Boolean),
     problema_informado: d.problema, problema_encontrado: d.problema_encontrado,
-    trabajo_tipo: TRABAJO_LABEL[d.trabajo_tipo] ?? d.trabajo_tipo, trabajo_detalle: d.trabajo_detalle, materiales: d.materiales ?? [],
+    trabajo_tipo: TRABAJO_LABEL[d.trabajo_tipo] ?? d.trabajo_tipo, trabajo_detalle: detalleEscrito(d), tareas: d.tareas ?? [],
+    hora_inicio: d.hora_inicio?.toISOString?.() ?? d.hora_inicio ?? null, hora_fin: d.hora_fin?.toISOString?.() ?? d.hora_fin ?? null, materiales: d.materiales ?? [],
     fotos_antes: d.fotos_antes ?? [], fotos_despues: d.fotos_despues ?? [], observaciones: d.observaciones, pendientes: d.pendientes,
     con_cargo: d.con_cargo, resultado: RESULTADO_LABEL[d.resultado] ?? d.resultado,
     firma_url: d.firma_url, recibio_nombre: d.recibio_nombre, recibio_dni: d.recibio_dni, conformidad: d.conformidad,

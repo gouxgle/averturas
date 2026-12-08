@@ -283,4 +283,61 @@ describe.skipIf(!process.env.DATABASE_URL)('servicios técnicos', () => {
       rol = 'admin';
     }
   });
+  it('visita en el domicilio: tareas, horario y firma en una sola operación', async () => {
+    const nuevo = async () => {
+      const r = await req('POST', '/servicios-tecnicos', { cliente_id: ids.cli, tipo: 'reparacion', problema: 'Puerta ventana trabada', fecha_reclamo: '2026-12-09' });
+      servicios.push(r.json.id);
+      return r.json.id as string;
+    };
+    const base = { fecha: '2026-12-09', tecnico_nombre: 'Carlos', trabajo_tipo: 'ajuste', con_cargo: false, resultado: 'resuelto' };
+    const firma = { recibio_nombre: 'Ana Gómez', recibio_dni: '30111222', conformidad: 'conforme', firma_url: '/uploads/servicios/f.webp' };
+
+    // Sin tareas ni detalle → rechazada (el validador del proyecto responde 400)
+    const id1 = await nuevo();
+    expect((await req('POST', `/servicios-tecnicos/${id1}/intervenciones`, { ...base })).status).toBe(400);
+    expect((await req('POST', `/servicios-tecnicos/${id1}/intervenciones`, { ...base, trabajo_detalle: 'x', tareas: [] })).status).toBe(400);
+
+    // Solo tareas: es válida y el detalle se arma uniéndolas
+    const v = await req('POST', `/servicios-tecnicos/${id1}/intervenciones`, { ...base, tareas: [{ texto: 'Ajuste de hojas' }, { texto: 'Lubricación de rieles' }] });
+    expect(v.status).toBe(201);
+    const { rows: [i1] } = await db.query(`SELECT trabajo_detalle, tareas FROM servicio_intervenciones WHERE id = $1`, [v.json.id]);
+    expect(i1.trabajo_detalle).toBe('Ajuste de hojas. Lubricación de rieles');
+    expect(i1.tareas).toEqual([{ texto: 'Ajuste de hojas' }, { texto: 'Lubricación de rieles' }]);
+
+    // En el domicilio: crea y firma, con horario, y el servicio finaliza
+    const id2 = await nuevo();
+    const inicio = new Date(Date.now() - 45 * 60000).toISOString();
+    const e = await req('POST', `/servicios-tecnicos/${id2}/intervenciones/en-sitio`,
+      { visita: { ...base, tareas: [{ texto: 'Cambio de ruedas/roldanas' }], hora_inicio: inicio }, firma });
+    expect(e.status).toBe(201);
+    expect(e.json.finalizado).toBe(true);
+    const d = (await req('GET', `/servicios-tecnicos/${id2}`)).json;
+    expect(d.estado).toBe('finalizado');
+    expect(d.intervenciones).toHaveLength(1);
+    const i2 = d.intervenciones[0];
+    expect(i2.tareas).toEqual([{ texto: 'Cambio de ruedas/roldanas' }]);
+    expect(i2.firmada_at).toBeTruthy();
+    expect(i2.recibio_nombre).toBe('Ana Gómez');
+    expect(new Date(i2.hora_inicio).toISOString()).toBe(inicio);
+    expect(new Date(i2.hora_fin).getTime()).toBeGreaterThan(new Date(inicio).getTime());
+    // Firmada: no se modifica
+    expect((await req('PUT', `/servicios-tecnicos/${id2}/intervenciones/${i2.id}`, { ...base, tareas: [{ texto: 'otra' }] })).status).toBe(409);
+
+    // Datos inválidos: no queda nada a medias (la visita y la firma van en la misma transacción)
+    const id3 = await nuevo();
+    expect((await req('POST', `/servicios-tecnicos/${id3}/intervenciones/en-sitio`,
+      { visita: { ...base, tareas: [{ texto: 'Ajuste de hojas' }] }, firma: { recibio_nombre: 'Ana', conformidad: 'conforme' } })).status).toBe(400);
+    expect((await req('GET', `/servicios-tecnicos/${id3}`)).json.intervenciones).toHaveLength(0);
+
+    // Sin firma (cliente ausente): con motivo, queda constancia y no finaliza si hay otra visita pendiente
+    const s = await req('POST', `/servicios-tecnicos/${id3}/intervenciones/en-sitio`,
+      { visita: { ...base, resultado: 'nueva_visita', tareas: [{ texto: 'Ajuste de hojas' }] },
+        firma: { recibio_nombre: 'Vecino del 2B', conformidad: 'conforme', sin_firma_motivo: 'El titular no estaba' } });
+    expect(s.status).toBe(201);
+    expect(s.json.finalizado).toBe(false);
+    const { rows: [i3] } = await db.query(`SELECT firma_url, sin_firma_motivo, firmada_at FROM servicio_intervenciones WHERE id = $1`, [s.json.id]);
+    expect(i3).toMatchObject({ firma_url: null, sin_firma_motivo: 'El titular no estaba' });
+    expect(i3.firmada_at).toBeTruthy();
+    expect((await req('GET', `/servicios-tecnicos/${id3}`)).json.estado).toBe('pendiente_repuesto');
+  });
 });

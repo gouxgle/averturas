@@ -123,8 +123,17 @@ export const MANUAL_POSTVENTA: SeccionManual[] = [
     corto: 'Visita y firma',
     icono: PenLine,
     bloques: [
+      { t: 'p', texto: '**En el domicilio, desde el celular.** Abrí la ficha del servicio: arriba aparece la tarjeta **"En el domicilio"** con el cliente, los botones **Llamar**, **WhatsApp** y **Mapa**, el producto y el problema informado. Al llegar tocá **"Iniciar visita"** (queda guardada la hora de llegada) y seguí los 3 pasos:' },
       { t: 'lista', ordenada: true, items: [
-        'En la ficha, **"Registrar visita"**: fecha, técnico, problema encontrado, **trabajo realizado** (ajuste, reparación, cambio de pieza, reemplazo completo), repuestos usados, **fotos de antes y después**, observaciones, trabajos pendientes, si fue **sin cargo o con cargo** y **cómo quedó**.',
+        '**Trabajo**: tildá las **tareas realizadas** (o agregá otra), el tipo de trabajo, los repuestos usados, las **fotos de antes y después** y las observaciones. Hace falta al menos una tarea o un detalle escrito.',
+        '**Resultado**: problema encontrado (opcional), **cómo quedó** (resuelto, hace falta otra visita o falta un repuesto), si es **sin cargo o con cargo** y lo que queda pendiente.',
+        '**Firma**: ves el resumen de lo hecho, el cliente marca **conforme** o **con observaciones**, vos anotás su nombre (y DNI si quiere) y firma con el dedo. **"Confirmar visita"** guarda la visita y la firma juntas (queda también la hora de salida y la duración).',
+        'Si el cliente **no puede o no quiere firmar**, tocá **"El cliente no puede firmar"** y elegí el motivo: la visita se guarda igual con esa constancia.',
+        'Al terminar, **"Enviar comprobante por WhatsApp"** le manda la ficha en PDF, con las tareas marcadas y el horario.',
+      ] },
+      { t: 'p', texto: '**Desde la oficina** (cuando la visita ya pasó): ' },
+      { t: 'lista', ordenada: true, items: [
+        'En la ficha, **"Registrar visita"**: fecha, técnico, problema encontrado, **tareas realizadas**, **trabajo realizado** (ajuste, reparación, cambio de pieza, reemplazo completo), repuestos usados, **fotos de antes y después**, observaciones, trabajos pendientes, si fue **sin cargo o con cargo** y **cómo quedó**.',
         'Al guardar, si el cliente está ahí, tocá **"Firmar ahora"**: en el celular el cliente marca **Recibido conforme** o **Con observaciones** (y las escribe), aclaración, DNI y **firma con el dedo**. Si no puede firmar, se guarda con el motivo.',
         'Con la firma, si la visita **resolvió el problema**, el servicio queda **Finalizado**. Si falta otra visita o un repuesto, queda esperando y se programa la próxima visita en la misma ficha: todo el historial queda junto.',
         '**"Ver PDF"** muestra la ficha de servicio de esa visita y **"Enviar por WhatsApp"** se la manda al cliente.',
