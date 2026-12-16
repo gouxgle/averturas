@@ -22,24 +22,37 @@ const Fecha = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha inválida (AAAA-MM-
   .refine(s => !Number.isNaN(Date.parse(s + 'T12:00:00Z')) && new Date(s + 'T12:00:00Z').toISOString().slice(0, 10) === s, 'Fecha inválida');
 const Texto = (max: number) => z.string().trim().max(max).nullish().transform(v => (v ? v : null));
 
+// Dinero con a lo sumo 2 decimales (tolerancia de punto flotante: 0.1+0.2, 1.005 literal, etc.).
+const Dinero = z.coerce.number().min(0).max(999_999_999_999)
+  .refine(n => Math.abs(n * 100 - Math.round(n * 100)) < 1e-6, 'Máximo 2 decimales')
+  .nullish().transform(v => v ?? null);
+// Versión del registro para control optimista de concurrencia (texto con microsegundos, ver COLS).
+const Version = z.string().min(1, 'Falta la versión del registro (recargá la pantalla)')
+  .refine(v => !Number.isNaN(Date.parse(v)), 'Versión inválida (recargá la pantalla)');
+const CONFLICTO = 'Otro usuario modificó este vencimiento (por ejemplo, registró una renovación). Recargá y volvé a intentar.';
+
 const VencimientoSchema = z.object({
   nombre: z.string().trim().min(1, 'Falta el nombre').max(120),
   proveedor: Texto(120),
   vence_el: Fecha,
   periodo_meses: z.coerce.number().int().min(1).max(36).default(1),
-  monto_ref: z.coerce.number().min(0).max(999_999_999_999).nullish().transform(v => v ?? null),
+  monto_ref: Dinero,
   notas: Texto(1000),
 });
 
+const EditarSchema = VencimientoSchema.extend({ updated_at: Version });
+
 const RenovarSchema = z.object({
   fecha: Fecha.nullish().transform(v => v ?? null),
-  monto: z.coerce.number().min(0).max(999_999_999_999).nullish().transform(v => v ?? null),
+  monto: Dinero,
+  updated_at: Version,
   nota: Texto(500),
   nuevo_vencimiento: Fecha.nullish().transform(v => v ?? null),
 });
 
 const COLS = `v.id, v.nombre, v.proveedor, to_char(v.vence_el, 'YYYY-MM-DD') AS vence_el, v.periodo_meses,
-  v.monto_ref, v.notas, v.activo, v.created_at, (v.vence_el - $1::date)::int AS dias_restantes`;
+  v.monto_ref, v.notas, v.activo, v.created_at,
+  to_char(v.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS updated_at, (v.vence_el - $1::date)::int AS dias_restantes`;
 
 function conEstado<T extends { dias_restantes: number }>(r: T) {
   return { ...r, estado: estadoPorDias(r.dias_restantes) };
@@ -94,6 +107,16 @@ async function leer(c: Context, id: string) {
   return r ? conEstado(r) : null;
 }
 
+/**
+ * Cuando vence_el pasa a una fecha X, los avisos que ya existían para (vencimiento, X) pertenecen a un ciclo
+ * anterior ya superado (el UNIQUE vencimiento+fecha+nivel impediría regenerarlos y quedarían como leídos).
+ * Se borran para que sincronizarAvisosVencimientos los vuelva a generar si corresponde por días. El historial
+ * de lo ocurrido queda en vencimiento_renovaciones y en la actividad (registrarActividad).
+ */
+async function descartarAvisosDeFecha(client: { query: (q: string, p: unknown[]) => Promise<unknown> }, id: string, fecha: string) {
+  await client.query(`DELETE FROM vencimiento_avisos WHERE vencimiento_id = $1 AND vence_el = $2::date`, [id, fecha]);
+}
+
 const esUuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 
 vencimientos.post('/', async (c) => {
@@ -111,16 +134,30 @@ vencimientos.post('/', async (c) => {
 vencimientos.put('/:id', async (c) => {
   const id = c.req.param('id');
   if (!esUuid(id)) return c.json({ error: 'No encontrado' }, 404);
-  const b = await validateBody(c, VencimientoSchema);
+  const b = await validateBody(c, EditarSchema);
   if (b instanceof Response) return b;
-  const { rows: [ant] } = await db.query(`SELECT to_char(vence_el, 'YYYY-MM-DD') AS vence_el FROM vencimientos_plataforma WHERE id = $1`, [id]);
-  if (!ant) return c.json({ error: 'No encontrado' }, 404);
-  await db.query(
-    `UPDATE vencimientos_plataforma SET nombre=$2, proveedor=$3, vence_el=$4, periodo_meses=$5, monto_ref=$6, notas=$7, updated_at=now() WHERE id=$1`,
-    [id, b.nombre, b.proveedor, b.vence_el, b.periodo_meses, b.monto_ref, b.notas]);
-  // Si se corrigió la fecha, los avisos de la fecha vieja ya no corresponden.
-  if (ant.vence_el !== b.vence_el) {
-    await db.query(`UPDATE vencimiento_avisos SET notif_leida = true WHERE vencimiento_id = $1 AND vence_el <> $2::date`, [id, b.vence_el]);
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: [ant] } = await client.query(
+      `SELECT to_char(vence_el, 'YYYY-MM-DD') AS vence_el, (updated_at = $2::timestamptz) AS vigente
+       FROM vencimientos_plataforma WHERE id = $1 FOR UPDATE`, [id, b.updated_at]);
+    if (!ant) { await client.query('ROLLBACK'); return c.json({ error: 'No encontrado' }, 404); }
+    if (!ant.vigente) { await client.query('ROLLBACK'); return c.json({ error: CONFLICTO }, 409); }
+    await client.query(
+      `UPDATE vencimientos_plataforma SET nombre=$2, proveedor=$3, vence_el=$4, periodo_meses=$5, monto_ref=$6, notas=$7, updated_at=now() WHERE id=$1`,
+      [id, b.nombre, b.proveedor, b.vence_el, b.periodo_meses, b.monto_ref, b.notas]);
+    if (ant.vence_el !== b.vence_el) {
+      await descartarAvisosDeFecha(client, id, b.vence_el);
+      // Los avisos de las otras fechas ya no corresponden.
+      await client.query(`UPDATE vencimiento_avisos SET notif_leida = true WHERE vencimiento_id = $1 AND vence_el <> $2::date`, [id, b.vence_el]);
+    }
+    await client.query('COMMIT');
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
   }
   registrarActividad(c, { entidad: 'vencimiento', entidad_id: id, accion: 'editar', detalle: `${b.nombre}: vence el ${b.vence_el}` });
   await sincronizarAvisosVencimientos();
@@ -150,9 +187,11 @@ vencimientos.post('/:id/renovar', async (c) => {
   try {
     await client.query('BEGIN');
     const { rows: [v] } = await client.query(
-      `SELECT id, nombre, periodo_meses, monto_ref, to_char(vence_el, 'YYYY-MM-DD') AS vence_el
-       FROM vencimientos_plataforma WHERE id = $1 AND activo FOR UPDATE`, [id]);
+      `SELECT id, nombre, periodo_meses, monto_ref, to_char(vence_el, 'YYYY-MM-DD') AS vence_el,
+              (updated_at = $2::timestamptz) AS vigente
+       FROM vencimientos_plataforma WHERE id = $1 AND activo FOR UPDATE`, [id, b.updated_at]);
     if (!v) { await client.query('ROLLBACK'); return c.json({ error: 'No encontrado' }, 404); }
+    if (!v.vigente) { await client.query('ROLLBACK'); return c.json({ error: CONFLICTO }, 409); }
     const nuevo = b.nuevo_vencimiento ?? sumarMeses(v.vence_el, v.periodo_meses);
     if (nuevo <= v.vence_el) {
       await client.query('ROLLBACK');
@@ -166,6 +205,7 @@ vencimientos.post('/:id/renovar', async (c) => {
       [id, b.fecha, hoyAR(), v.vence_el, nuevo, monto, b.nota, user?.id ?? null]);
     await client.query(`UPDATE vencimientos_plataforma SET vence_el = $2, updated_at = now() WHERE id = $1`, [id, nuevo]);
     await client.query(`UPDATE vencimiento_avisos SET notif_leida = true WHERE vencimiento_id = $1 AND vence_el = $2::date`, [id, v.vence_el]);
+    await descartarAvisosDeFecha(client, id, nuevo);
     await client.query('COMMIT');
     registrarActividad(c, { entidad: 'vencimiento', entidad_id: id, accion: 'renovar', detalle: `${v.nombre}: de ${v.vence_el} a ${nuevo}`, meta: { monto } });
   } catch (e) {

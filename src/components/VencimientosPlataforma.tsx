@@ -60,6 +60,7 @@ function ModalRenovar({ v, onClose, onHecho }: { v: Vencimiento; onClose: () => 
     try {
       await api.post(`/vencimientos/${v.id}/renovar`, {
         fecha, monto: monto === '' ? null : Number(monto), nota: nota.trim() || null, nuevo_vencimiento: nuevo,
+        updated_at: v.updated_at,
       });
       toast.success('Renovación registrada', { description: `${v.nombre} vence ahora el ${fmtFechaISO(nuevo)}` });
       avisarCambio();
@@ -67,6 +68,7 @@ function ModalRenovar({ v, onClose, onHecho }: { v: Vencimiento; onClose: () => 
       onClose();
     } catch (e) {
       toast.error('No se pudo registrar la renovación', { description: (e as Error).message });
+      if ((e as Error).message.startsWith('Otro usuario')) { onHecho(); onClose(); }
     } finally { setGuardando(false); }
   }
 
@@ -125,13 +127,14 @@ function ModalVencimiento({ v, onClose, onHecho }: { v?: Vencimiento; onClose: (
       monto_ref: monto === '' ? null : Number(monto), notas: notas.trim() || null,
     };
     try {
-      if (v) await api.put(`/vencimientos/${v.id}`, body); else await api.post('/vencimientos', body);
+      if (v) await api.put(`/vencimientos/${v.id}`, { ...body, updated_at: v.updated_at }); else await api.post('/vencimientos', body);
       toast.success(v ? 'Vencimiento actualizado' : 'Vencimiento cargado');
       avisarCambio();
       onHecho();
       onClose();
     } catch (e) {
       toast.error('No se pudo guardar', { description: (e as Error).message });
+      if ((e as Error).message.startsWith('Otro usuario')) { onHecho(); onClose(); }
     } finally { setGuardando(false); }
   }
 

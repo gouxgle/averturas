@@ -43,6 +43,8 @@ describe.skipIf(!process.env.DATABASE_URL)('vencimientos contra la base', () => 
     creados.push(v.id);
     return v.id as string;
   }
+  const version = async (id: string) =>
+    (await (await llamar('GET', '/vencimientos')).json() as Array<{ id: string; updated_at: string }>).find(x => x.id === id)!.updated_at;
   const niveles = async (id: string) =>
     (await db.query(`SELECT nivel, notif_leida FROM vencimiento_avisos WHERE vencimiento_id = $1 ORDER BY nivel`, [id])).rows;
 
@@ -94,7 +96,7 @@ describe.skipIf(!process.env.DATABASE_URL)('vencimientos contra la base', () => 
     const id = await crear(2, { periodo: 3, monto: 1000 });
     const viejo = enDias(2);
     await sync();
-    const r = await llamar('POST', `/vencimientos/${id}/renovar`, { nota: 'pago test' });
+    const r = await llamar('POST', `/vencimientos/${id}/renovar`, { nota: 'pago test', updated_at: await version(id) });
     expect(r.status).toBe(200);
     const v = await r.json() as { vence_el: string; dias_restantes: number; estado: string };
     expect(v.vence_el).toBe(sumarMeses(viejo, 3));
@@ -109,8 +111,58 @@ describe.skipIf(!process.env.DATABASE_URL)('vencimientos contra la base', () => 
     expect(h.some(e => e.tipo === 'renovacion')).toBe(true);
     expect(h.some(e => e.tipo === 'aviso')).toBe(true);
     // un nuevo vencimiento que no avanza es inválido
-    const mal = await llamar('POST', `/vencimientos/${id}/renovar`, { nuevo_vencimiento: viejo });
+    const mal = await llamar('POST', `/vencimientos/${id}/renovar`, { nuevo_vencimiento: viejo, updated_at: await version(id) });
     expect(mal.status).toBe(400);
+  });
+
+  const cuerpoPut = (venceEl: string, updated_at: string) => ({ nombre: 'ZZ test venc', vence_el: venceEl, periodo_meses: 1, updated_at });
+
+  it('PUT con updated_at viejo: 409 y no cambia nada', async () => {
+    const id = await crear(30);
+    const vieja = await version(id);
+    expect((await llamar('POST', `/vencimientos/${id}/renovar`, { updated_at: vieja })).status).toBe(200);
+    const r = await llamar('PUT', `/vencimientos/${id}`, { ...cuerpoPut(enDias(30), vieja), nombre: 'ZZ pisado' });
+    expect(r.status).toBe(409);
+    const { rows: [v] } = await db.query(`SELECT nombre, to_char(vence_el,'YYYY-MM-DD') AS vence_el FROM vencimientos_plataforma WHERE id = $1`, [id]);
+    expect(v.nombre).toBe('ZZ test venc');
+    expect(v.vence_el).toBe(sumarMeses(enDias(30), 1));
+    // con la versión vigente sí edita
+    expect((await llamar('PUT', `/vencimientos/${id}`, cuerpoPut(v.vence_el, await version(id)))).status).toBe(200);
+  });
+
+  it('renovar con updated_at viejo: 409, no suma otro período', async () => {
+    const id = await crear(30);
+    const vieja = await version(id);
+    expect((await llamar('POST', `/vencimientos/${id}/renovar`, { updated_at: vieja })).status).toBe(200);
+    expect((await llamar('POST', `/vencimientos/${id}/renovar`, { updated_at: vieja })).status).toBe(409);
+    const { rows } = await db.query(`SELECT 1 FROM vencimiento_renovaciones WHERE vencimiento_id = $1`, [id]);
+    expect(rows).toHaveLength(1);
+    expect((await llamar('POST', `/vencimientos/${id}/renovar`, {})).status).toBe(400); // sin versión
+  });
+
+  it('volver a una fecha ya usada regenera sus avisos como no leídos', async () => {
+    const id = await crear(2);
+    const original = enDias(2);
+    await sync();
+    const r = await llamar('POST', `/vencimientos/${id}/renovar`, { updated_at: await version(id) });
+    expect(r.status).toBe(200);
+    expect((await niveles(id)).every(a => a.notif_leida)).toBe(true);
+    const p = await llamar('PUT', `/vencimientos/${id}`, cuerpoPut(original, await version(id)));
+    expect(p.status).toBe(200); // el PUT ya sincroniza
+    const av = await niveles(id);
+    expect(av.map(a => a.nivel)).toEqual(['10_dias', '3_dias']);
+    expect(av.every(a => !a.notif_leida)).toBe(true);
+  });
+
+  it('monto con más de 2 decimales: 400', async () => {
+    const c = await llamar('POST', '/vencimientos', { nombre: 'ZZ test monto', vence_el: enDias(30), monto_ref: 0.005 });
+    expect(c.status).toBe(400);
+    const ok = await llamar('POST', '/vencimientos', { nombre: 'ZZ test monto', vence_el: enDias(30), monto_ref: 1234.56 });
+    expect(ok.status).toBe(201);
+    const { id } = await ok.json() as { id: string };
+    creados.push(id);
+    const ren = await llamar('POST', `/vencimientos/${id}/renovar`, { monto: 0.005, updated_at: await version(id) });
+    expect(ren.status).toBe(400);
   });
 
   it('notificaciones: solo el admin ve la fuente y puede marcarla', async () => {

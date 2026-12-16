@@ -13,6 +13,8 @@ export interface AvisoVenc { id: string; vence_el: string; nivel: '10_dias' | '3
 export interface Vencimiento {
   id: string; nombre: string; proveedor: string | null; vence_el: string; periodo_meses: number;
   monto_ref: string | null; notas: string | null;
+  /** Versión del registro (control de concurrencia): se devuelve tal cual en PUT y renovar. */
+  updated_at: string;
   dias_restantes: number; estado: EstadoVencimiento;
   renovaciones: RenovacionVenc[]; avisos: AvisoVenc[];
 }
