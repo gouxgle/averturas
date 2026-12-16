@@ -163,6 +163,11 @@ describe.skipIf(!process.env.DATABASE_URL)('vencimientos contra la base', () => 
     creados.push(id);
     const ren = await llamar('POST', `/vencimientos/${id}/renovar`, { monto: 0.005, updated_at: await version(id) });
     expect(ren.status).toBe(400);
+    // Montos diminutos que numeric(14,2) guardaría como 0 también se rechazan; los decimales normales pasan.
+    expect((await llamar('POST', '/vencimientos', { nombre: 'ZZ test monto', vence_el: enDias(30), monto_ref: 0.000000001 })).status).toBe(400);
+    const ok2 = await llamar('POST', '/vencimientos', { nombre: 'ZZ test monto', vence_el: enDias(30), monto_ref: 19.99 });
+    expect(ok2.status).toBe(201);
+    creados.push((await ok2.json() as { id: string }).id);
   });
 
   it('notificaciones: solo el admin ve la fuente y puede marcarla', async () => {
@@ -193,7 +198,10 @@ describe.skipIf(!process.env.DATABASE_URL)('vencimientos contra la base', () => 
     const { id } = await c.json() as { id: string };
     creados.push(id);
     expect((await llamar('POST', '/vencimientos', { nombre: '', vence_el: 'mañana' })).status).toBe(400);
-    expect((await llamar('DELETE', `/vencimientos/${id}`)).status).toBe(200);
+    // Baja con versión: sin versión 400, con versión vieja 409, con la vigente 200.
+    expect((await llamar('DELETE', `/vencimientos/${id}`)).status).toBe(400);
+    expect((await llamar('DELETE', `/vencimientos/${id}?updated_at=${encodeURIComponent('2000-01-01T00:00:00Z')}`)).status).toBe(409);
+    expect((await llamar('DELETE', `/vencimientos/${id}?updated_at=${encodeURIComponent(await version(id))}`)).status).toBe(200);
     const lista = await (await llamar('GET', '/vencimientos')).json() as Array<{ id: string }>;
     expect(lista.some(x => x.id === id)).toBe(false);
   });

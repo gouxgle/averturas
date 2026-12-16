@@ -22,9 +22,10 @@ const Fecha = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha inválida (AAAA-MM-
   .refine(s => !Number.isNaN(Date.parse(s + 'T12:00:00Z')) && new Date(s + 'T12:00:00Z').toISOString().slice(0, 10) === s, 'Fecha inválida');
 const Texto = (max: number) => z.string().trim().max(max).nullish().transform(v => (v ? v : null));
 
-// Dinero con a lo sumo 2 decimales (tolerancia de punto flotante: 0.1+0.2, 1.005 literal, etc.).
+// Dinero con a lo sumo 2 decimales. La tolerancia es RELATIVA (error de representación de un float, ej.
+// 19.99*100 = 1998.9999999999998): una absoluta dejaba pasar 0.000000001, que numeric(14,2) guardaba como 0.
 const Dinero = z.coerce.number().min(0).max(999_999_999_999)
-  .refine(n => Math.abs(n * 100 - Math.round(n * 100)) < 1e-6, 'Máximo 2 decimales')
+  .refine(n => { const c = n * 100; return Math.abs(c - Math.round(c)) <= Number.EPSILON * 8 * Math.max(1, Math.abs(c)); }, 'Máximo 2 decimales')
   .nullish().transform(v => v ?? null);
 // Versión del registro para control optimista de concurrencia (texto con microsegundos, ver COLS).
 const Version = z.string().min(1, 'Falta la versión del registro (recargá la pantalla)')
@@ -168,9 +169,16 @@ vencimientos.put('/:id', async (c) => {
 vencimientos.delete('/:id', async (c) => {
   const id = c.req.param('id');
   if (!esUuid(id)) return c.json({ error: 'No encontrado' }, 404);
+  // Mismo control optimista que PUT/renovar: no dar de baja algo que otro acaba de renovar.
+  const v = Version.safeParse(c.req.query('updated_at'));
+  if (!v.success) return c.json({ error: v.error.issues[0]?.message ?? 'Versión inválida' }, 400);
   const { rows: [r] } = await db.query(
-    `UPDATE vencimientos_plataforma SET activo = false, updated_at = now() WHERE id = $1 RETURNING nombre`, [id]);
-  if (!r) return c.json({ error: 'No encontrado' }, 404);
+    `UPDATE vencimientos_plataforma SET activo = false, updated_at = now()
+      WHERE id = $1 AND updated_at = $2::timestamptz RETURNING nombre`, [id, v.data]);
+  if (!r) {
+    const { rows: [existe] } = await db.query(`SELECT 1 FROM vencimientos_plataforma WHERE id = $1`, [id]);
+    return existe ? c.json({ error: CONFLICTO }, 409) : c.json({ error: 'No encontrado' }, 404);
+  }
   registrarActividad(c, { entidad: 'vencimiento', entidad_id: id, accion: 'eliminar', detalle: r.nombre });
   return c.json({ ok: true });
 });

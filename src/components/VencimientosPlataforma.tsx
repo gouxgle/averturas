@@ -142,7 +142,7 @@ function ModalVencimiento({ v, onClose, onHecho }: { v?: Vencimiento; onClose: (
     if (!v || guardando || !window.confirm(`¿Dejar de controlar "${v.nombre}"? El historial se conserva.`)) return;
     setGuardando(true);
     try {
-      await api.delete(`/vencimientos/${v.id}`);
+      await api.delete(`/vencimientos/${v.id}?${new URLSearchParams({ updated_at: v.updated_at })}`);
       toast.success('Vencimiento dado de baja');
       avisarCambio();
       onHecho();
