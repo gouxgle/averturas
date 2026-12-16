@@ -1,6 +1,6 @@
 import {
   Workflow, LayoutDashboard, FilePlus2, Tags, Send, Globe, MessageSquareReply,
-  Receipt, History, Clock, AlertTriangle, Gift, CreditCard,
+  Receipt, History, Clock, AlertTriangle, Gift, CreditCard, RotateCcw,
 } from 'lucide-react';
 import type { SeccionManual } from './tipos';
 
@@ -244,6 +244,41 @@ export const MANUAL_PRESUPUESTOS: SeccionManual[] = [
       { t: 'subtitulo', texto: 'Cuando el presupuesto se cae' },
       { t: 'p', texto: 'Un presupuesto rechazado o vencido no se tira a la basura: se puede convertir en una **oportunidad futura**, con una fecha de recontacto. Llegada esa fecha aparece solo en la agenda del Dashboard.' },
       { t: 'aviso', tono: 'info', texto: 'El sistema no manda recordatorios solo. Lo que hace es **poner las cosas adelante tuyo el día que corresponde**: en la agenda del Dashboard y en la pestaña Seguimiento.' },
+    ],
+  },
+  {
+    id: 'recuperar',
+    titulo: 'Recuperar ventas: la pestaña "Para recuperar"',
+    corto: 'Recuperar ventas',
+    icono: RotateCcw,
+    bloques: [
+      { t: 'p', texto: 'Junta los presupuestos de los **últimos 12 meses** que no se cerraron y vale la pena volver a escribirle al cliente. Sirve para las campañas de fin de año. No incluye lo vendido, las ventas rápidas, los anulados ni los cambios. Cada presupuesto aparece en **un solo grupo**.' },
+      {
+        t: 'tabla',
+        cols: ['Grupo', 'Qué es'],
+        filas: [
+          ['**Con interés**', 'El cliente contestó algo desde el link (pidió más tiempo, tiene una consulta, pidió que lo llamen o que lo modifiquen) y no se cerró'],
+          ['**Sin respuesta**', 'Se envió hace 7 días o más, sigue vigente y el cliente no contestó. Indica si abrió el link o no'],
+          ['**Vencidos**', 'La fecha de validez ya pasó y no se cerró'],
+          ['**Rechazados**', 'El cliente dijo que no. Arriba se resume por qué (precio, compró en otro lado, etc.)'],
+          ['**Sin enviar**', 'Se armó hace 7 días o más y nunca se le mandó'],
+          ['**Visitas sin presupuesto**', 'Visitas de relevamiento ya hechas que nunca terminaron en un presupuesto'],
+          ['**Clientes con varios presupuestos**', 'Pidieron dos o más presupuestos en el año y no compraron nada'],
+        ],
+      },
+      { t: 'aviso', tono: 'info', texto: 'Los días de "enviado hace" y "último contacto" se cuentan **por presupuesto**, no por cliente: un cliente con dos presupuestos puede estar al día en uno y abandonado en el otro.' },
+      { t: 'subtitulo', texto: 'Qué se hace con cada fila' },
+      {
+        t: 'lista',
+        items: [
+          '**Abrir**: el detalle del presupuesto.',
+          '**Recontactar**: muestra el mensaje de WhatsApp ya armado para que lo leas, lo edites si querés y lo envíes. Si el presupuesto sigue vigente va con su link; si está vencido o rechazado, el mensaje ofrece actualizarlo. Queda registrado en el historial del cliente y la fila pasa a "Contactado hoy".',
+          '**Agendar**: deja una oportunidad con fecha de recontacto; ese día aparece en la agenda.',
+          '**Recotizar** (vencidos y rechazados): abre el presupuesto para actualizarlo con los precios de hoy.',
+          '**Exportar CSV**: baja la lista del grupo que estás viendo.',
+        ],
+      },
+      { t: 'aviso', tono: 'info', texto: 'El texto de los mensajes se cambia en **Configuración → Mensajes** (Seguimiento de presupuesto, con link, y Seguimiento de presupuesto vencido o rechazado, sin link).' },
     ],
   },
   {

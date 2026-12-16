@@ -1,4 +1,5 @@
-import { normalizarNumeroAR } from '../lib/whatsapp.js';
+import { normalizarNumeroAR, enviarWhatsapp } from '../lib/whatsapp.js';
+import { obtenerParaRecuperar, armarMensajeRecontacto } from '../lib/recuperar.js';
 import { guardarBonificacion } from '../lib/bonificacion.js';
 import { descartarSeguimientoDeOperacion } from '../lib/postventa.js';
 import { Hono } from 'hono';
@@ -531,6 +532,13 @@ operaciones.get('/ventas-panel', async (c) => {
         COALESCE(SUM(o.precio_total) FILTER (
           WHERE o.estado IN ('presupuesto','enviado') AND o.fecha_validez IS NOT NULL AND o.fecha_validez < CURRENT_DATE
         ), 0)::numeric AS vencidos_monto,
+        -- Vencidos O sin respuesta, cada presupuesto una sola vez (sumar los dos montos contaba dos veces los que son ambas cosas)
+        COALESCE(SUM(o.precio_total) FILTER (
+          WHERE o.estado IN ('presupuesto','enviado') AND (
+            (o.fecha_validez IS NOT NULL AND o.fecha_validez < CURRENT_DATE)
+            OR (o.estado = 'enviado' AND COALESCE(CURRENT_DATE - c.ultima_interaccion::date, 999) > 3)
+          )
+        ), 0)::numeric AS en_riesgo_monto,
         COALESCE(ROUND(
           100.0 * COUNT(*) FILTER (WHERE o.estado = 'aprobado' AND o.created_at >= now() - INTERVAL '30 days') /
           NULLIF(COUNT(*) FILTER (WHERE o.estado IN ('aprobado','cancelado','rechazado') AND o.created_at >= now() - INTERVAL '30 days'), 0)
@@ -669,12 +677,54 @@ operaciones.get('/ventas-panel', async (c) => {
       vencidos_count:      s.vencidos_count,
       vencidos_monto:      vencidosMonto,
       tasa_cierre_pct:     s.tasa_cierre_pct,
-      en_riesgo_total:     sinRespuestaMonto + vencidosMonto,
+      en_riesgo_total:     parseFloat(s.en_riesgo_monto),
     },
     presupuestos: lista.map(r => ({ ...r, precio_total: parseFloat(r.precio_total) })),
     seguimiento_sugerido: seguimientoRows.rows.map(r => ({ ...r, precio_total: parseFloat(r.precio_total) })),
     prob_cierre: { alta: probAlta, media: probMedia, baja: probBaja },
   });
+});
+
+// GET /para-recuperar — presupuestos que no se cerraron y ameritan recontacto (?resumen=1 → solo el resumen)
+operaciones.get('/para-recuperar', async (c) => {
+  return c.json(await obtenerParaRecuperar(c.req.query('resumen') === '1'));
+});
+
+// GET /:id/recontactar/mensaje — texto propuesto para recontactar (el usuario lo puede editar antes de mandar)
+operaciones.get('/:id/recontactar/mensaje', async (c) => {
+  const m = await armarMensajeRecontacto(c.req.param('id'));
+  if (!m) return c.json({ error: 'No encontrado' }, 404);
+  return c.json({ mensaje: m.mensaje, con_link: m.con_link, telefono: m.telefono });
+});
+
+// POST /:id/recontactar — manda el recontacto por WhatsApp y lo registra en el CRM contra la operación
+operaciones.post('/:id/recontactar', async (c) => {
+  const user = c.get('user');
+  const { id } = c.req.param();
+  const m = await armarMensajeRecontacto(id);
+  if (!m) return c.json({ error: 'No encontrado' }, 404);
+  if (await estaAnulado(id)) return c.json({ error: 'Este presupuesto está anulado' }, 409);
+  if (!m.telefono) return c.json({ error: 'El cliente no tiene teléfono registrado' }, 422);
+
+  const body = await c.req.json().catch(() => ({})) as { mensaje?: unknown };
+  const editado = typeof body.mensaje === 'string' ? body.mensaje.trim() : '';
+  if (typeof body.mensaje === 'string' && !editado) return c.json({ error: 'El mensaje no puede estar vacío' }, 400);
+  const texto = (editado || m.mensaje).slice(0, 4000);
+
+  const r = await enviarWhatsapp(m.telefono, texto);
+  if (!r.ok) return c.json({ error: r.error }, r.status as 422 | 500 | 502);
+
+  await db.query(
+    `INSERT INTO interacciones (cliente_id, operacion_id, tipo, descripcion, created_by)
+     VALUES ($1, $2, 'whatsapp', $3, $4)`,
+    [m.cliente_id, id, `Recontacto de presupuesto ${m.numero}`, user?.id ?? null]
+  );
+  await db.query(`UPDATE clientes SET ultima_interaccion = now() WHERE id = $1`, [m.cliente_id]);
+  registrarActividad(c, {
+    entidad: 'presupuesto', entidad_id: id, entidad_numero: (m.numero as string).replace(/^PRO-/, 'OP-'),
+    accion: 'enviar', detalle: 'Recontacto por WhatsApp (Para recuperar)', meta: { canal: 'whatsapp', recontacto: true },
+  });
+  return c.json({ enviado: true, numero: r.numero });
 });
 
 // POST /:id/generar-link — crea o regenera token de aprobación pública

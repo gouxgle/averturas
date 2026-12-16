@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, PieChart, Pie, Cell, Legend,
@@ -9,6 +9,7 @@ import {
   DollarSign, Users, BarChart3, ShoppingCart, Target,
   Calendar, FileText, Download, Edit2, Check, X,
   ArrowRight, ChevronRight, Clock, CheckCircle2, AlertCircle, Tag, Zap, Receipt, Ruler,
+  CalendarRange, Trophy,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
@@ -285,31 +286,88 @@ function AlertaCard({ alerta }: { alerta: Alerta }) {
 
 // ── Componente principal ──────────────────────────────────────────────────────
 
-/** Selector de vista (Período / Balance anual), compartido por las dos pantallas. */
-function SelectorVista({ vista, onChange }: { vista: 'periodo' | 'balance'; onChange: (v: 'periodo' | 'balance') => void }) {
+type Vista = 'periodo' | 'balance';
+
+/** Selector de vista (Período / Balance anual): dos pestañas grandes, compartido por las dos pantallas. */
+function SelectorVista({ vista, onChange }: { vista: Vista; onChange: (v: Vista) => void }) {
+  const anio = fechaDiaAR(new Date()).slice(0, 4);
+  const tabs = [
+    ['periodo', 'Por período', CalendarRange],
+    ['balance', 'Balance anual', Trophy],
+  ] as const;
   return (
-    <div className="inline-flex gap-1 bg-white/70 rounded-xl p-1">
-      {([['periodo', 'Por período'], ['balance', 'Balance anual']] as const).map(([k, label]) => (
-        <button key={k} onClick={() => onChange(k)}
-          className={`h-11 sm:h-9 px-4 rounded-lg text-sm font-medium transition-all ${
-            vista === k ? 'bg-white shadow-md text-gray-900' : 'text-gray-600 hover:text-gray-700'
-          }`}>
-          {label}
-        </button>
-      ))}
+    <div className="grid grid-cols-2 gap-2 sm:flex sm:gap-3" role="tablist">
+      {tabs.map(([k, label, Icon]) => {
+        const activa = vista === k;
+        return (
+          <button key={k} role="tab" aria-selected={activa} onClick={() => onChange(k)}
+            style={activa ? { backgroundColor: 'var(--accent-reportes-deep)', borderColor: 'var(--accent-reportes-deep)' } : undefined}
+            className={`h-12 sm:min-w-[220px] px-3 sm:px-5 rounded-xl border-2 text-sm font-bold flex items-center justify-center gap-2 transition-all ${
+              activa ? 'text-white shadow-md' : 'bg-white text-gray-700 border-gray-400 hover:border-gray-600 hover:bg-gray-50'
+            }`}>
+            <Icon size={18} className="shrink-0" />
+            <span className="truncate">{label}{k === 'balance' && <span className="hidden sm:inline"> {anio}</span>}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }
 
 export function Reportes() {
-  const [vista, setVista] = useState<'periodo' | 'balance'>('periodo');
-  const selector = <SelectorVista vista={vista} onChange={setVista} />;
+  const [params, setParams] = useSearchParams();
+  const vista: Vista = params.get('vista') === 'balance' ? 'balance' : 'periodo';
+  const cambiar = (v: Vista) => {
+    const next = new URLSearchParams(params);
+    if (v === 'balance') next.set('vista', 'balance'); else next.delete('vista');
+    setParams(next, { replace: true });
+  };
+  const selector = <SelectorVista vista={vista} onChange={cambiar} />;
   return vista === 'balance'
     ? <BalanceAnual selectorVista={selector} />
-    : <ReportesPeriodo selectorVista={selector} />;
+    : <ReportesPeriodo selectorVista={selector} onVerBalance={() => cambiar('balance')} />;
 }
 
-function ReportesPeriodo({ selectorVista }: { selectorVista: React.ReactNode }) {
+const CLAVE_AVISO_BALANCE = 'aberturas_aviso_balance_cerrado';
+
+/** Banner que empuja al Balance anual. Cerrado se recuerda, salvo en diciembre y enero (época de balances). */
+function AvisoBalance({ onVer }: { onVer: () => void }) {
+  const hoyAR = fechaDiaAR(new Date());
+  const anio = hoyAR.slice(0, 4);
+  const mes = Number(hoyAR.slice(5, 7));
+  const epocaBalance = mes === 12 || mes === 1;
+  const [cerrado, setCerrado] = useState(() => {
+    if (epocaBalance) return false;
+    try { return localStorage.getItem(CLAVE_AVISO_BALANCE) === '1'; } catch { return false; }
+  });
+  if (cerrado) return null;
+  const cerrar = () => {
+    setCerrado(true);
+    try { localStorage.setItem(CLAVE_AVISO_BALANCE, '1'); } catch { /* sin storage: solo esta sesión */ }
+  };
+  return (
+    <div className="relative flex flex-col sm:flex-row sm:items-center gap-3 rounded-2xl border-2 border-purple-300 bg-white shadow-lg p-4 pr-11">
+      <div className="w-11 h-11 rounded-xl bg-purple-100 flex items-center justify-center shrink-0">
+        <Trophy size={22} className="text-purple-700" />
+      </div>
+      <div className="flex-1 min-w-0">
+        <div className="font-bold text-gray-900">Balance anual {anio}</div>
+        <p className="text-sm text-gray-600">Presupuestos, ventas, cobros y qué quedó por recuperar.</p>
+      </div>
+      <button onClick={onVer}
+        className="h-11 px-4 rounded-xl text-white text-sm font-bold flex items-center justify-center gap-1.5 shrink-0"
+        style={{ backgroundColor: 'var(--accent-reportes-deep)' }}>
+        Ver balance anual <ArrowRight size={15} />
+      </button>
+      <button onClick={cerrar} aria-label="Cerrar aviso"
+        className="absolute top-1 right-1 w-10 h-10 flex items-center justify-center text-gray-500 hover:text-gray-800 rounded-lg">
+        <X size={16} />
+      </button>
+    </div>
+  );
+}
+
+function ReportesPeriodo({ selectorVista, onVerBalance }: { selectorVista: React.ReactNode; onVerBalance: () => void }) {
   const { user } = useAuth();
   const esAdmin = user?.rol === 'admin'; // el objetivo se guarda en /empresa (solo admin)
   const navigate = useNavigate();
@@ -470,6 +528,7 @@ function ReportesPeriodo({ selectorVista }: { selectorVista: React.ReactNode }) 
         </>}
       />
       <div>{selectorVista}</div>
+      <AvisoBalance onVer={onVerBalance} />
 
       {/* ── KPIs row ── */}
       {loading ? (

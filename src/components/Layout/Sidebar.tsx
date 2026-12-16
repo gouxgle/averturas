@@ -1,9 +1,9 @@
 import { useState, useRef } from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Users,
   FileText, Hammer, Layers, Boxes, TrendingUp,
-  SlidersHorizontal, ChevronRight, LogOut, X, Truck, Receipt, ReceiptText, BookOpen, GitBranch, ShoppingCart, Factory, Zap, Ruler, History, Activity, CalendarDays, Undo2, HeartHandshake, StickyNote
+  SlidersHorizontal, ChevronRight, LogOut, X, Truck, Receipt, ReceiptText, BookOpen, GitBranch, ShoppingCart, Factory, Zap, Ruler, History, Activity, CalendarDays, Undo2, HeartHandshake, StickyNote, Trophy
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { cn } from '@/lib/utils';
@@ -53,6 +53,7 @@ const NAV_GROUPS: { label?: string; items: NavItem[] }[] = [
     label: 'Sistema',
     items: [
       { to: '/reportes',      label: 'Reportes',         icon: TrendingUp,      activeColor: 'text-purple-400',  activeBg: 'bg-purple-500/10' },
+      { to: '/reportes?vista=balance', label: 'Balance anual', icon: Trophy,      activeColor: 'text-purple-400',  activeBg: 'bg-purple-500/10' },
       { to: '/actividad',     label: 'Actividad',        icon: Activity,        activeColor: 'text-fuchsia-400', activeBg: 'bg-fuchsia-500/10' },
       { to: '/comentarios',   label: 'Buzón de comentarios', icon: StickyNote, activeColor: 'text-amber-400',  activeBg: 'bg-amber-500/10' },
       { to: '/novedades',     label: 'Novedades',        icon: History,         activeColor: 'text-pink-400',    activeBg: 'bg-pink-500/10' },
@@ -67,6 +68,12 @@ function NavItemLink({ item, onClose }: { item: NavItem; onClose?: () => void })
   const [tooltipTop, setTooltipTop] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
   const { to, label, icon: Icon, activeColor, activeBg } = item;
+  const { pathname, search } = useLocation();
+  // NavLink compara solo el path: Reportes y Balance anual comparten /reportes y se distinguen por ?vista=.
+  const enBalance = pathname === '/reportes' && new URLSearchParams(search).get('vista') === 'balance';
+  const esItemBalance = to === '/reportes?vista=balance';
+  const marcar = (isActive: boolean) =>
+    to.startsWith('/reportes') ? pathname === '/reportes' && esItemBalance === enBalance : isActive;
 
   function handleMouseEnter() {
     if (ref.current) {
@@ -87,14 +94,14 @@ function NavItemLink({ item, onClose }: { item: NavItem; onClose?: () => void })
         to={to}
         end={to === '/dashboard'}
         onClick={onClose}
-        className={({ isActive }) => cn(
+        className={({ isActive: ia }) => cn(
           'flex items-center gap-3 px-2 py-2 rounded-lg transition-all duration-150 relative',
           'lg:justify-center lg:px-0',
-          isActive ? cn('text-white', activeBg) : hovered ? 'bg-white/5' : '',
+          marcar(ia) ? cn('text-white', activeBg) : hovered ? 'bg-white/5' : '',
         )}
-        style={({ isActive }) => isActive ? {} : { color: 'rgba(255,255,255,0.85)' }}
+        style={({ isActive: ia }) => marcar(ia) ? {} : { color: 'rgba(255,255,255,0.85)' }}
       >
-        {({ isActive }) => (
+        {({ isActive: ia }) => { const isActive = marcar(ia); return (
           <>
             {/* Indicador activo — barra izquierda */}
             {isActive && (
@@ -120,7 +127,7 @@ function NavItemLink({ item, onClose }: { item: NavItem; onClose?: () => void })
             <span className="flex-1 text-sm font-medium lg:hidden">{label}</span>
             {isActive && <ChevronRight size={13} className={cn('opacity-50 lg:hidden', activeColor)} />}
           </>
-        )}
+        ); }}
       </NavLink>
 
       {/* Tooltip: position:fixed para escapar del overflow-y:auto del nav */}

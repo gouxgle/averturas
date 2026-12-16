@@ -30,6 +30,7 @@ import { AnularPresupuesto, BannerAnulado } from '@/components/presupuestos/Anul
 import { MOTIVOS_ANULACION } from '@/lib/anulacion';
 import { PanelReserva } from '@/components/presupuestos/PanelReserva';
 import { NuevoServicio } from '@/components/servicios/NuevoServicio';
+import { ParaRecuperar, type ResumenRec, type SegmentoElegido } from '@/components/presupuestos/ParaRecuperar';
 import { FranjaRecotizar } from '@/components/agenda/FranjaRecotizar';
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -182,7 +183,7 @@ const PAGO_ONLINE_ESTADO: Record<string, { label: string; cls: string }> = {
   contracargo: { label: 'Contracargo',  cls: 'bg-red-50 text-red-700 border-red-200' },
 };
 
-type Tab = 'todos' | 'seguimiento' | 'sin_respuesta' | 'por_vencer' | 'vencidos' | 'aprobados' | 'perdidos';
+type Tab = 'todos' | 'seguimiento' | 'sin_respuesta' | 'por_vencer' | 'vencidos' | 'aprobados' | 'perdidos' | 'recuperar';
 type Orden = 'prioridad' | 'monto' | 'vencimiento' | 'reciente';
 
 const PER_PAGE = 6;
@@ -1310,7 +1311,10 @@ function PresupuestoModal({
 export function Presupuestos() {
   const [data, setData]         = useState<VentasPanel | null>(null);
   const [loading, setLoading]   = useState(true);
-  const [tab, setTab]           = useState<Tab>('todos');
+  // ?tab=recuperar[&segmento=x] abre directo "Para recuperar" (campañas, Balance anual).
+  const [tab, setTab]           = useState<Tab>(() => new URLSearchParams(window.location.search).get('tab') === 'recuperar' ? 'recuperar' : 'todos');
+  const [segmentoInicial] = useState(() => (new URLSearchParams(window.location.search).get('segmento') ?? undefined) as SegmentoElegido | undefined);
+  const [resumenRec, setResumenRec] = useState<ResumenRec | null>(null);
   const [orden, setOrden]       = useState<Orden>('reciente');
   const [busqueda, setBusqueda] = useState('');
   const [page, setPage]         = useState(1);
@@ -1363,6 +1367,9 @@ export function Presupuestos() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    api.get<{ resumen: ResumenRec }>('/operaciones/para-recuperar?resumen=1', { silent: true }).then(r => setResumenRec(r.resumen)).catch(() => {});
+  }, []);
 
   // Recargar al volver al tab (cliente aprobó mientras estaba en otra pestaña)
   useEffect(() => {
@@ -1464,6 +1471,7 @@ export function Presupuestos() {
     { value: 'vencidos',      label: 'Vencidos',       count: conteos.vencidos, dot: 'bg-red-500' },
     { value: 'aprobados',     label: 'Aprobados',      count: conteos.aprobados, dot: 'bg-emerald-500' },
     { value: 'perdidos',      label: 'Perdidos',       count: conteos.perdidos },
+    { value: 'recuperar',     label: 'Para recuperar', count: resumenRec?.total.cantidad ?? 0, dot: 'bg-violet-500' },
   ];
   const tabActual = TABS.find(t => t.value === tab) ?? TABS[0];
 
@@ -1566,7 +1574,7 @@ export function Presupuestos() {
                 </div>
               )}
             </div>
-            <div className="relative min-w-0 sm:ml-auto" ref={ordenRef}>
+            <div className={cn('relative min-w-0 sm:ml-auto', tab === 'recuperar' && 'hidden')} ref={ordenRef}>
               <button onClick={() => setOrdenOpen(o => !o)}
                 className="w-full sm:w-auto flex items-center gap-1.5 px-3 py-1.5 bg-white border border-gray-200 rounded-lg text-xs text-gray-600 hover:border-gray-400 transition-all">
                 <span className="hidden sm:inline">Ordenar por</span>
@@ -1589,6 +1597,9 @@ export function Presupuestos() {
             </div>
           </div>
 
+          {tab === 'recuperar' ? (
+            <ParaRecuperar segmentoInicial={segmentoInicial} onAbrir={id => { setDetailId(id); setDetailPanel(null); }} />
+          ) : (<>
           {/* Search + actions */}
           <div className="flex items-center gap-2 mb-3">
             <div className="relative flex-1">
@@ -1896,6 +1907,7 @@ export function Presupuestos() {
               </div>
             )}
           </div>
+        </>)}
         </div>
 
         {/* Right sidebar */}

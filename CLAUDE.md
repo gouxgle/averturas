@@ -425,6 +425,15 @@ acredita con `POST /visitas-tecnicas/:id/bonificar`, nunca como descuento manual
 completar la tarea (`PATCH /tareas/:id/completar`) o con `PATCH /operaciones/:id/resolver-respuesta`.
 Tab "Seguimiento" en Presupuestos.
 
+**Para recuperar** (tab de Presupuestos, `?tab=recuperar[&segmento=x]`): `GET /operaciones/para-recuperar`
+(`lib/recuperar.ts`; `?resumen=1` solo el resumen). Ventana 365 días, excluye `SQL_ESTADOS_VENDIDOS`, venta rápida,
+anulados y cambios. Cada presupuesto en UN segmento (prioridad `con_interes` > `sin_respuesta` > `vencidos` > `rechazados` >
+`sin_enviar`); los días de envío/contacto son POR OPERACIÓN (`operacion_revisiones.enviada_at`/`enviado_wa_at`,
+`interacciones.operacion_id`). `GET /:id/recontactar/mensaje` y `POST /:id/recontactar` mandan WhatsApp con las plantillas
+editables `presupuesto_seguimiento` (con `{{link}}`, solo si la proforma está abierta y su revisión es vigente) y
+`presupuesto_seguimiento_vencido` (sin link) y registran interacción con `operacion_id`. `en_riesgo_total` de ventas-panel
+cuenta cada presupuesto vencido o sin respuesta una sola vez.
+
 **Recibos** — solo sobre operaciones `aprobado`. `total` (toma el saldo) o `parcial` (monto a
 mano); **sin preselección**: el formulario obliga a elegir (antes "total" venía marcado y los
 recibos salían por el saldo completo por olvido). Enviar por WhatsApp = siempre

@@ -1,4 +1,4 @@
-import { BarChart3, Target, Wallet, Users } from 'lucide-react';
+import { BarChart3, Target, Wallet, Users, RotateCcw } from 'lucide-react';
 import type { SeccionManual } from './tipos';
 
 /** Manual del Balance anual (Reportes). Ver `tipos.ts` para el formato de los bloques. */
@@ -9,7 +9,7 @@ export const MANUAL_BALANCE: SeccionManual[] = [
     corto: 'Qué es',
     icono: BarChart3,
     bloques: [
-      { t: 'p', texto: 'En **Reportes → Balance anual** se ve el año completo de un vistazo, mes por mes, comparado con el año anterior. El año se elige arriba; se puede **imprimir / guardar en PDF** o bajar en **CSV**.' },
+      { t: 'p', texto: 'En **Reportes → Balance anual** (o directo desde el menú, **Sistema → Balance anual**) se ve el año completo de un vistazo, mes por mes, comparado con el año anterior. El año se elige arriba; se puede **imprimir / guardar en PDF** o bajar en **CSV**.' },
       { t: 'aviso', tono: 'regla', texto: '**Vendido** significa un presupuesto aprobado que sigue en pie: aprobado, en producción, listo, instalado o entregado. Un presupuesto **rechazado** o **anulado** nunca cuenta como vendido.' },
       { t: 'aviso', tono: 'info', texto: 'Si el sistema empezó a usarse a mitad de año, arriba aparece "El sistema tiene datos desde…" y los meses anteriores salen en cero. La variación contra el año anterior solo se muestra si ese año tiene datos.' },
     ],
@@ -58,6 +58,28 @@ export const MANUAL_BALANCE: SeccionManual[] = [
           ['Deuda a proveedores', 'Lo que se debe hoy (foto actual)', 'Hoy'],
         ],
       },
+    ],
+  },
+  {
+    id: 'recuperar',
+    titulo: 'Ventas para recuperar',
+    corto: 'Recuperar',
+    icono: RotateCcw,
+    bloques: [
+      { t: 'p', texto: 'La tarjeta **Ventas para recuperar** (debajo del embudo) junta los presupuestos de los **últimos 12 meses** que no se vendieron y todavía se pueden recontactar, con el monto que está en juego. Es una **foto de hoy**: no cambia con el año que elegiste arriba.' },
+      {
+        t: 'tabla',
+        cols: ['Grupo', 'Qué es'],
+        filas: [
+          ['Con interés', 'El cliente respondió desde el link (pidió más tiempo, consultó, pidió una llamada o una modificación)'],
+          ['Sin respuesta', 'Se envió y el cliente no contestó'],
+          ['Vencidos', 'Pasó la fecha de validez sin respuesta'],
+          ['Rechazados', 'El cliente dijo que no; abajo se ve el motivo más frecuente'],
+          ['Sin enviar', 'Quedaron armados pero nunca se mandaron al cliente'],
+        ],
+      },
+      { t: 'p', texto: 'Cada fila lleva a la lista de **Presupuestos → Recuperar** ya filtrada por ese grupo. También se cuentan las **visitas sin presupuesto** y los **clientes con varios presupuestos y sin compra**. El botón **Ir a la lista para recontactar** abre la lista completa.' },
+      { t: 'aviso', tono: 'info', texto: 'Para llegar rápido: en el menú lateral, **Sistema → Balance anual**, o la pestaña grande "Balance anual" dentro de Reportes. La tarjeta también sale en el PDF y en el CSV.' },
     ],
   },
   {

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
 } from 'recharts';
 import {
   BarChart3, TrendingUp, TrendingDown, AlertTriangle, Download, FileText, Info,
-  FileSpreadsheet, DollarSign, Receipt, Users, Wallet, Ticket,
+  FileSpreadsheet, DollarSign, Receipt, Users, Wallet, Ticket, RotateCcw,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { SectionHero } from '@/components/SectionHero';
@@ -57,6 +58,24 @@ interface Balance {
   actual: BalanceAnio; anterior: BalanceAnio;
   pendiente_cobro_total: { cant: number; monto: number };
 }
+
+type SegmentoRecuperar = 'con_interes' | 'sin_respuesta' | 'vencidos' | 'rechazados' | 'sin_enviar';
+interface ParaRecuperar {
+  por_segmento: Record<SegmentoRecuperar, { cantidad: number; monto: number }>;
+  total: { cantidad: number; monto: number };
+  motivos_rechazo: { motivo: string; cantidad: number; monto: number }[];
+  visitas_sin_presupuesto: number;
+  clientes_multiples: number;
+}
+
+const SEGMENTOS_RECUPERAR: { clave: SegmentoRecuperar; label: string; color: string }[] = [
+  { clave: 'con_interes', label: 'Con interés (el cliente respondió)', color: 'bg-green-500' },
+  { clave: 'sin_respuesta', label: 'Sin respuesta', color: 'bg-amber-400' },
+  { clave: 'vencidos', label: 'Vencidos', color: 'bg-orange-500' },
+  { clave: 'rechazados', label: 'Rechazados', color: 'bg-red-400' },
+  { clave: 'sin_enviar', label: 'Sin enviar', color: 'bg-gray-400' },
+];
+const URL_RECUPERAR = '/presupuestos?tab=recuperar';
 
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const $ = (n: number) => formatCurrency(n);
@@ -133,6 +152,62 @@ function Barra({ label, cant, monto, max, color, nota }: { label: string; cant: 
   );
 }
 
+function VentasParaRecuperar({ r }: { r: ParaRecuperar }) {
+  const maxMonto = Math.max(1, ...SEGMENTOS_RECUPERAR.map(sg => r.por_segmento[sg.clave]?.monto ?? 0));
+  return (
+    <Tarjeta titulo="Ventas para recuperar">
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 mb-4">
+        <div>
+          <div className="text-[11px] font-medium text-gray-600 uppercase tracking-wide">Total en juego</div>
+          <div className="text-3xl font-extrabold text-gray-900 leading-tight break-words">{$(r.total.monto)}</div>
+          <div className="text-sm text-gray-600">{r.total.cantidad} {r.total.cantidad === 1 ? 'presupuesto' : 'presupuestos'} para recontactar</div>
+        </div>
+        <Link to={URL_RECUPERAR}
+          className="no-imprimir h-11 px-4 rounded-xl text-white text-sm font-bold inline-flex items-center justify-center gap-1.5"
+          style={{ backgroundColor: 'var(--accent-reportes-deep)' }}>
+          <RotateCcw size={15} /> Ir a la lista para recontactar
+        </Link>
+      </div>
+      <div className="space-y-1">
+        {SEGMENTOS_RECUPERAR.map(sg => {
+          const v = r.por_segmento[sg.clave] ?? { cantidad: 0, monto: 0 };
+          const pct = v.monto > 0 ? Math.max(2, Math.round((v.monto / maxMonto) * 100)) : 0;
+          return (
+            <Link key={sg.clave} to={`${URL_RECUPERAR}&segmento=${sg.clave}`}
+              className="block rounded-lg px-2 py-2 -mx-2 hover:bg-gray-50 min-h-11">
+              <div className="flex justify-between gap-3 text-sm">
+                <span className="text-gray-700 min-w-0">{sg.label}</span>
+                <span className="font-semibold text-gray-900 text-right shrink-0">{v.cantidad} <span className="font-normal text-gray-500">· {$(v.monto)}</span></span>
+              </div>
+              <div className="h-2 bg-gray-100 rounded-full overflow-hidden mt-1">
+                <div className={`h-full rounded-full ${sg.color}`} style={{ width: `${pct}%` }} />
+              </div>
+            </Link>
+          );
+        })}
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
+        <div>
+          <h3 className="text-xs font-bold text-gray-700 uppercase tracking-wide mb-1">Motivos de rechazo</h3>
+          {r.motivos_rechazo.length === 0
+            ? <p className="text-sm text-gray-500">Sin rechazos con motivo.</p>
+            : r.motivos_rechazo.map(m => <Fila key={m.motivo} label={m.motivo} sub={`${m.cantidad} ${m.cantidad === 1 ? 'presupuesto' : 'presupuestos'}`} valor={$(m.monto)} />)}
+        </div>
+        <div>
+          <h3 className="text-xs font-bold text-gray-700 uppercase tracking-wide mb-1">Otras oportunidades</h3>
+          <Link to={`${URL_RECUPERAR}&segmento=visitas`} className="block hover:bg-gray-50 rounded-lg">
+            <Fila label="Visitas sin presupuesto" valor={r.visitas_sin_presupuesto} />
+          </Link>
+          <Link to={`${URL_RECUPERAR}&segmento=clientes`} className="block hover:bg-gray-50 rounded-lg">
+            <Fila label="Clientes con varios presupuestos y sin compra" valor={r.clientes_multiples} />
+          </Link>
+        </div>
+      </div>
+      <p className="text-xs text-gray-500 mt-3">Es una foto de hoy (últimos 12 meses), no del año elegido.</p>
+    </Tarjeta>
+  );
+}
+
 // ── Página ────────────────────────────────────────────────────────────────────
 
 export function BalanceAnual({ selectorVista }: { selectorVista: ReactNode }) {
@@ -142,6 +217,16 @@ export function BalanceAnual({ selectorVista }: { selectorVista: ReactNode }) {
   const [error, setError] = useState('');
   const [cargando, setCargando] = useState(true);
   const [intento, setIntento] = useState(0);
+  const [recuperar, setRecuperar] = useState<ParaRecuperar | null>(null);
+
+  // Foto de hoy, no depende del año. Si el endpoint falla o no existe, la tarjeta simplemente no se muestra.
+  useEffect(() => {
+    let vivo = true;
+    api.get<{ resumen?: ParaRecuperar }>('/operaciones/para-recuperar?resumen=1')
+      .then(d => { if (vivo && d?.resumen?.por_segmento && d.resumen.total) setRecuperar(d.resumen); })
+      .catch(() => { /* sin tarjeta */ });
+    return () => { vivo = false; };
+  }, []);
 
   useEffect(() => {
     let vivo = true;
@@ -191,6 +276,16 @@ export function BalanceAnual({ selectorVista }: { selectorVista: ReactNode }) {
       ['MES A MES', 'Presupuestos', 'Vendidos', 'Monto vendido', 'Venta rápida', 'Entregas', 'Cobrado', 'Clientes nuevos'],
       ...a.meses.map(m => [MESES[m.mes - 1], m.presupuestos, m.vendidos, m.vendidos_monto, m.venta_rapida_monto, m.entregas, m.cobrado, m.nuevos]),
       [],
+      ...(recuperar ? [
+        ['VENTAS PARA RECUPERAR (foto de hoy, últimos 12 meses)', 'Cantidad', 'Monto'],
+        ...SEGMENTOS_RECUPERAR.map(sg => [sg.label, recuperar.por_segmento[sg.clave]?.cantidad ?? 0, recuperar.por_segmento[sg.clave]?.monto ?? 0]),
+        ['Total en juego', recuperar.total.cantidad, recuperar.total.monto],
+        ['Motivos de rechazo', 'Cantidad', 'Monto'],
+        ...recuperar.motivos_rechazo.map(m => [m.motivo, m.cantidad, m.monto]),
+        ['Visitas sin presupuesto', recuperar.visitas_sin_presupuesto, ''],
+        ['Clientes con varios presupuestos y sin compra', recuperar.clientes_multiples, ''],
+        [],
+      ] as (string | number)[][] : []),
       ['COBRADO POR MEDIO', 'Monto'],
       ...a.cobrado.por_medio.map(m => [m.forma_pago, m.monto]),
       [],
@@ -335,6 +430,8 @@ export function BalanceAnual({ selectorVista }: { selectorVista: ReactNode }) {
               </div>
             )}
           </Tarjeta>
+
+          {recuperar && <VentasParaRecuperar r={recuperar} />}
 
           {/* Mes a mes */}
           <Tarjeta titulo="Mes a mes">
