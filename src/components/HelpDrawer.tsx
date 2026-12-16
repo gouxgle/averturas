@@ -17,7 +17,7 @@ type HelpSection = {
   tip?: string;
 };
 type HelpTopicData = { label: string; color: string; sections: HelpSection[] };
-export type HelpTopic = 'presupuestos' | 'recibos' | 'remitos' | 'stock' | 'circuito' | 'compras' | 'facturacion' | 'agenda' | 'precios' | 'devoluciones' | 'postventa';
+export type HelpTopic = 'presupuestos' | 'recibos' | 'remitos' | 'stock' | 'circuito' | 'compras' | 'facturacion' | 'agenda' | 'precios' | 'devoluciones' | 'postventa' | 'vencimientos';
 
 /** Temas que además tienen manual completo en Manuales del sistema (`/ayuda/:slug`). */
 const MANUAL_DE_TEMA: Partial<Record<HelpTopic, string>> = {
@@ -417,6 +417,45 @@ const HELP_CONTENT: Record<HelpTopic, HelpTopicData> = {
           { text: 'El texto del mensaje: Configuración → Mensajes → "Post venta: consulta de satisfacción"' },
           { text: 'Reprogramar mueve la fecha; Descartar saca el seguimiento (con motivo)' },
         ],
+      },
+    ],
+  },
+  vencimientos: {
+    label: 'Vencimientos de la plataforma',
+    color: 'text-red-700',
+    sections: [
+      {
+        id: 'cargar',
+        emoji: '📅',
+        title: 'Cargar el vencimiento',
+        intro: 'Solo lo ve y lo gestiona el administrador. Sirve para no olvidarte de renovar el servidor, el dominio o el sistema.',
+        steps: [
+          { text: 'En el Inicio, tarjeta "Vencimientos de la plataforma" → "Agregar"' },
+          { text: 'Indicá qué se renueva, el proveedor, la fecha del próximo vencimiento y cada cuántos meses se renueva' },
+          { text: 'Podés cargar uno por cada servicio (hosting, dominio, sistema…); el lápiz los edita o los da de baja' },
+        ],
+      },
+      {
+        id: 'renovar',
+        emoji: '🔄',
+        title: 'Renovar',
+        steps: [
+          { text: 'Al pagar, tocá "Registrar renovación"' },
+          { text: 'Confirmá la fecha de pago y el monto; el nuevo vencimiento se calcula solo (el anterior + los meses del período) y lo podés corregir' },
+          { text: 'Los avisos pendientes se dan por leídos y vuelve a empezar el conteo' },
+        ],
+        tip: '"Historial" muestra cada aviso que se generó y cada renovación registrada, con quién la hizo y cuánto se pagó.',
+      },
+      {
+        id: 'avisos',
+        emoji: '🔔',
+        title: 'Qué avisos llegan',
+        table: [
+          { label: '10 días antes', value: 'Aviso ámbar en la campanita y cartel emergente; la tarjeta pasa arriba de todo en el Inicio', color: 'text-amber-700' },
+          { label: '3 días antes', value: 'Aviso rojo: hay que tomar acción ya', color: 'text-red-700' },
+          { label: 'Vencido', value: 'Aviso rojo "VENCIDO — renovar ya" hasta que se registre la renovación', color: 'text-red-700' },
+        ],
+        warning: 'Los avisos le llegan solo al administrador. Cada nivel se avisa una vez por vencimiento; queda guardado en el historial.',
       },
     ],
   },

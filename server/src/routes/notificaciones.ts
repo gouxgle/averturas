@@ -1,5 +1,7 @@
 import { Hono } from 'hono';
 import { db } from '../db.js';
+import { hoyAR } from '../lib/fechas.js';
+import { sincronizarAvisosVencimientos } from '../lib/vencimientos.js';
 
 const notificaciones = new Hono();
 
@@ -9,6 +11,9 @@ const notificaciones = new Hono();
 notificaciones.get('/', async (c) => {
   // Los reintegros de dinero avisan SOLO a los administradores (los hace cualquiera, se enteran ellos).
   const esAdmin = (c.get('user') as { rol?: string } | undefined)?.rol === 'admin';
+  const hoy = hoyAR();
+  // Sin cron: los avisos de vencimientos de la plataforma se generan al leer (una sola query).
+  if (esAdmin) await sincronizarAvisosVencimientos(hoy).catch(() => {});
   const { rows } = await db.query(`
     SELECT 'presupuesto' AS tipo, o.id, o.numero, o.aprobado_online_at, o.respuesta_cliente,
       o.precio_total,
@@ -203,9 +208,27 @@ notificaciones.get('/', async (c) => {
     LEFT JOIN recibos rc ON rc.id = po.recibo_id
     WHERE po.notif_leida = false AND po.estado IN ('aprobado', 'reembolsado', 'contracargo')
 
+    UNION ALL
+
+    -- Vencimientos de la plataforma (hosting, dominio, sistema…): alarma a 10 días, a 3 y vencido. Solo admin.
+    -- Se listan los avisos del vencimiento vigente; al renovar quedan leídos y no se vuelven a generar.
+    SELECT 'vencimiento_plataforma' AS tipo, va.id, NULL::text, NULL::timestamptz, NULL::text,
+      vp.monto_ref AS precio_total, va.created_at AS evento_at,
+      NULL::text AS recepcion_estado, NULL::text AS recepcion_obs,
+      CASE va.nivel
+        WHEN 'vencido' THEN 'VENCIDO: ' || vp.nombre || ' — renovar ya'
+        WHEN '3_dias' THEN 'Vence en ' || GREATEST(vp.vence_el - $2::date, 0) || ' días: ' || vp.nombre
+        ELSE 'Faltan ' || GREATEST(vp.vence_el - $2::date, 0) || ' días para renovar ' || vp.nombre END AS detalle,
+      jsonb_build_object('vencimiento_id', vp.id, 'nombre', vp.nombre, 'vence_el', to_char(vp.vence_el, 'YYYY-MM-DD'),
+        'dias_restantes', (vp.vence_el - $2::date)::int, 'nivel', va.nivel) AS data,
+      json_build_object('nombre', vp.nombre, 'apellido', NULL, 'razon_social', NULL, 'tipo_persona', 'fisica') AS cliente
+    FROM vencimiento_avisos va
+    JOIN vencimientos_plataforma vp ON vp.id = va.vencimiento_id
+    WHERE $1::boolean AND vp.activo AND va.vence_el = vp.vence_el AND va.notif_leida = false
+
     ORDER BY evento_at DESC
     LIMIT 50
-  `, [esAdmin]);
+  `, [esAdmin, hoy]);
   return c.json(rows);
 });
 
@@ -223,6 +246,8 @@ const MARCAR_UNA: Record<string, string> = {
   devolucion:         `UPDATE devoluciones SET notif_leida = true WHERE id = $1`,
   postventa_insatisfecho: `UPDATE postventa_seguimientos SET notif_leida = true WHERE id = $1`,
   pago_online:        `UPDATE pagos_online SET notif_leida = true WHERE id = $1`,
+  // Solo admin (ver el chequeo en el handler): el flag es global.
+  vencimiento_plataforma: `UPDATE vencimiento_avisos SET notif_leida = true WHERE id = $1`,
 };
 
 notificaciones.patch('/vista', async (c) => {
@@ -231,6 +256,10 @@ notificaciones.patch('/vista', async (c) => {
   const id   = typeof b?.id === 'string' ? b.id : '';
   const sql  = MARCAR_UNA[tipo];
   if (!sql || !id) return c.json({ error: 'tipo o id inválido' }, 400);
+  // Los avisos de vencimientos son solo de administradores: un vendedor no los marca (respuesta OK sin cambios).
+  if (tipo === 'vencimiento_plataforma' && (c.get('user') as { rol?: string } | undefined)?.rol !== 'admin') {
+    return c.json({ ok: true, sin_cambios: true });
+  }
   await db.query(sql, [id]);
   return c.json({ ok: true });
 });
@@ -272,6 +301,7 @@ notificaciones.patch('/marcar-leidas', async (c) => {
   if ((c.get('user') as { rol?: string } | undefined)?.rol === 'admin') {
     await db.query(`UPDATE reintegros SET notif_leida = true WHERE notif_leida = false`);
     await db.query(`UPDATE devoluciones SET notif_leida = true WHERE notif_leida = false`);
+    await db.query(`UPDATE vencimiento_avisos SET notif_leida = true WHERE notif_leida = false`);
   }
   return c.json({ ok: true });
 });

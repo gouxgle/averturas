@@ -708,6 +708,12 @@ filtra por vencimiento. Entradas: ficha de cliente, presupuesto rechazado/vencid
   terminal; flag `pedidos.demora_notif_leida`, que se resetea al pactar una fecha nueva —
   sin cron: la demora se calcula al leer). `data` JSONB lleva `{telefono, direccion_entrega}` en entregas y
   `{rechazado_online_at, comentario_rechazo}` en rechazos.
+- **Vencimientos de la plataforma** (`vencimientos_plataforma`, `vencimiento_renovaciones`, `vencimiento_avisos`; `routes/vencimientos.ts` +
+  `lib/vencimientos.ts`; **todo solo admin**, también los GET): fuente `vencimiento_plataforma` de `/notificaciones` (solo admin).
+  Sin cron: `sincronizarAvisosVencimientos()` inserta al leer (`/notificaciones`, `GET /vencimientos`) el aviso `10_dias` / `3_dias` /
+  `vencido` según los días restantes (hoy AR), único por (vencimiento, vence_el, nivel). `POST /:id/renovar` mueve `vence_el` (+`periodo_meses`
+  desde el vencimiento ANTERIOR, editable) y marca leídos los avisos viejos. UI: `VencimientosPlataforma` en el Dashboard (arriba de todo si hay
+  alarma, compacto si no) + tema de ayuda `vencimientos`.
 - `NotificationBell` (header, poll cada **10 s** + al volver al tab + evento
   `notificaciones:cambiaron`): contador, panel, "marcar leídas" (todas).
 - `AvisosEmergentes` (mismo poll): tarjeta abajo a la derecha **que no se va sola** hasta
@@ -749,7 +755,7 @@ filtra por vencimiento. Entradas: ficha de cliente, presupuesto rechazado/vencid
   (pendiente con fecha → tarea; relevada/convertida/cancelada → hecha).
 - Dashboard: `CentroAlertas` (agenda `GET /tareas/agenda`), tarjetas "Prioridades de hoy"
   (`GET /dashboard/resumen`), `entregas_hoy` como card aparte (no dentro del grid de 6 — wrap
-  a 1366×768), `AlertaBackups` (admin, si el último backup exitoso tiene ≥2 días).
+  a 1366×768), `AlertaBackups` (admin, si el último backup exitoso tiene ≥2 días), `VencimientosPlataforma` (admin; vencimientos con alarma a 10 días).
 - WhatsApp: siempre Evolution API (`EVOLUTION_API_URL/KEY/INSTANCE`), nunca `wa.me`;
   números `549XXXXXXXXXX`. **Teléfonos del exterior**: se guardan con `+` y código de país (`"+595 972454770"`,
   tilde "Número del exterior" en el formulario de cliente) y van tal cual; sin `+` todo es argentino y lleva 549.

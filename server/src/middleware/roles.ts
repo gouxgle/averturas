@@ -34,6 +34,7 @@ export const SOLO_ADMIN: Regla[] = [
   { metodos: ESCRIBIR,                  path: '/usuarios/**' },
   { metodos: ESCRIBIR,                  path: '/backups/**' },
   { metodos: ESCRIBIR,                  path: '/mercadopago/**' },
+  { metodos: ESCRIBIR,                  path: '/vencimientos/**' }, // vencimientos de la plataforma (la lectura también se chequea en la ruta)
   { metodos: ['DELETE'],                path: '/productos/*' },
   { metodos: ['DELETE'],                path: '/clientes/*' },
   { metodos: ['DELETE'],                path: '/proveedores/*' },

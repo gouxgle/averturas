@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bell, CheckCircle2, AlertTriangle, Target, X, Truck, XCircle, CalendarClock, Banknote, Undo2, Frown, CreditCard } from 'lucide-react';
+import { Bell, CheckCircle2, AlertTriangle, Target, X, Truck, XCircle, CalendarClock, Banknote, Undo2, Frown, CreditCard, ShieldAlert } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 import { formatCurrency } from '@/lib/utils';
@@ -8,7 +8,7 @@ import { toast } from 'sonner';
 import { AccionesEntrega } from '@/components/remitos/AccionesEntrega';
 
 interface Notif {
-  tipo: 'presupuesto' | 'remito' | 'oportunidad' | 'entrega_dia_antes' | 'entrega_hora_antes' | 'compra_demorada' | 'reintegro' | 'devolucion' | 'postventa_insatisfecho' | 'pago_online';
+  tipo: 'presupuesto' | 'remito' | 'oportunidad' | 'entrega_dia_antes' | 'entrega_hora_antes' | 'compra_demorada' | 'reintegro' | 'devolucion' | 'postventa_insatisfecho' | 'pago_online' | 'vencimiento_plataforma';
   titulo?: string; mensaje?: string;
   id: string; numero: string | null; precio_total: number | null;
   aprobado_online_at: string | null;
@@ -24,6 +24,8 @@ interface Notif {
     por?: string | null; forma_pago?: string | null; devolucion_numero?: string | null;
     /** Devoluciones de un vendedor (solo admin): el cambio que se llevó, si hubo. */
     cambio?: string | null;
+    /** Vencimiento de la plataforma (solo admin). */
+    nombre?: string; vence_el?: string; dias_restantes?: number; nivel?: '10_dias' | '3_dias' | 'vencido';
     /** Pago online (Mercado Pago). */
     operacion_id?: string; numero?: string; monto?: number; recibo_numero?: string | null; estado?: string;
     /** Post venta: puntajes de la encuesta (1 a 5). */
@@ -43,6 +45,8 @@ const REINTEGRO_NOTIF = { color: '#fcd34d', bg: 'rgba(251,191,36,0.18)' };
 const DEVOLUCION_NOTIF = { color: '#7dd3fc', bg: 'rgba(56,189,248,0.15)' };
 const PAGO_OK_NOTIF = { color: '#6ee7b7', bg: 'rgba(16,185,129,0.18)' };
 const PAGO_MAL_NOTIF = { color: '#fca5a5', bg: 'rgba(248,113,113,0.18)' };
+const VENC_AMBAR_NOTIF = { color: '#fcd34d', bg: 'rgba(251,191,36,0.18)' };
+const VENC_ROJO_NOTIF = { color: '#fca5a5', bg: 'rgba(248,113,113,0.18)' };
 const POSTVENTA_NOTIF = { color: '#fda4af', bg: 'rgba(251,113,133,0.18)' };
 
 const IR_A_NOTIF: Record<Notif['tipo'], (n: Notif) => string> = {
@@ -55,6 +59,7 @@ const IR_A_NOTIF: Record<Notif['tipo'], (n: Notif) => string> = {
   reintegro:           () => '/devoluciones?tab=reintegros',
   devolucion:          () => '/devoluciones',
   postventa_insatisfecho: () => '/postventa?tab=respondidos',
+  vencimiento_plataforma: () => '/',
   pago_online:         n  => `/presupuestos?id=${n.data?.operacion_id ?? n.id}`,
 };
 
@@ -255,6 +260,8 @@ export function NotificationBell() {
                 const esDevolucion = n.tipo === 'devolucion';
                 const esPostventa = n.tipo === 'postventa_insatisfecho';
                 const esPagoOnline = n.tipo === 'pago_online';
+                const esVenc = n.tipo === 'vencimiento_plataforma';
+                const vencAcento = esVenc ? (n.data?.nivel === '10_dias' ? VENC_AMBAR_NOTIF : VENC_ROJO_NOTIF) : null;
                 const pagoMalo = esPagoOnline && (n.data?.estado === 'reembolsado' || n.data?.estado === 'contracargo');
                 const esRemito = n.tipo === 'remito';
                 const esOportunidad = n.tipo === 'oportunidad';
@@ -265,7 +272,7 @@ export function NotificationBell() {
                 const esRechazo = !esPagoOnline && !esPostventa && !esReintegro && !esDevolucion && !esRemito && !esOportunidad && !esEntrega && !n.aprobado_online_at && !!n.data?.rechazado_online_at;
                 const esRespuesta = !esPagoOnline && !esPostventa && !esReintegro && !esDevolucion && !esRemito && !esOportunidad && !esEntrega && !esRechazo && !n.aprobado_online_at && n.respuesta_cliente && RESP_NOTIF[n.respuesta_cliente];
                 const rc = esRespuesta ? RESP_NOTIF[n.respuesta_cliente!] : null;
-                const acento = (esPagoOnline ? (pagoMalo ? PAGO_MAL_NOTIF : PAGO_OK_NOTIF) : null) ?? rm ?? rc ?? (esRechazo ? RECHAZO_NOTIF : null) ?? (esOportunidad ? OPORTUNIDAD_NOTIF : null) ?? (esEntrega ? ENTREGA_NOTIF : null) ?? (esDemora ? DEMORA_NOTIF : null) ?? (esReintegro ? REINTEGRO_NOTIF : null) ?? (esDevolucion ? DEVOLUCION_NOTIF : null) ?? (esPostventa ? POSTVENTA_NOTIF : null);
+                const acento = vencAcento ?? (esPagoOnline ? (pagoMalo ? PAGO_MAL_NOTIF : PAGO_OK_NOTIF) : null) ?? rm ?? rc ?? (esRechazo ? RECHAZO_NOTIF : null) ?? (esOportunidad ? OPORTUNIDAD_NOTIF : null) ?? (esEntrega ? ENTREGA_NOTIF : null) ?? (esDemora ? DEMORA_NOTIF : null) ?? (esReintegro ? REINTEGRO_NOTIF : null) ?? (esDevolucion ? DEVOLUCION_NOTIF : null) ?? (esPostventa ? POSTVENTA_NOTIF : null);
                 return (
                 <div
                   key={`${n.tipo}-${n.id}`}
@@ -277,7 +284,9 @@ export function NotificationBell() {
                   {/* Icono */}
                   <div className="mt-0.5 w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
                     style={{ backgroundColor: acento ? acento.bg : 'rgba(34,197,94,0.15)' }}>
-                    {esPagoOnline
+                    {esVenc
+                      ? <ShieldAlert size={16} style={{ color: vencAcento!.color }} />
+                      : esPagoOnline
                       ? <CreditCard size={16} style={{ color: (pagoMalo ? PAGO_MAL_NOTIF : PAGO_OK_NOTIF).color }} />
                       : esPostventa
                       ? <Frown size={16} style={{ color: POSTVENTA_NOTIF.color }} />
@@ -300,10 +309,11 @@ export function NotificationBell() {
                   {/* Texto */}
                   <div className="flex-1 min-w-0">
                     <p className="text-xs font-semibold text-white leading-snug">
-                      {esPagoOnline ? (n.titulo ?? 'Pago online') : esDemora ? (n.data?.proveedor ?? nombreCliente(n.cliente)) : nombreCliente(n.cliente)}
+                      {esVenc ? (n.data?.nombre ?? 'Plataforma') : esPagoOnline ? (n.titulo ?? 'Pago online') : esDemora ? (n.data?.proveedor ?? nombreCliente(n.cliente)) : nombreCliente(n.cliente)}
                     </p>
                     <p className="text-[11px] mt-0.5" style={{ color: 'rgba(255,255,255,0.88)' }}>
-                      {esPagoOnline ? <>{n.mensaje ?? `${formatCurrency(Number(n.data?.monto ?? 0))} — ${(n.data?.numero as string | undefined ?? n.numero ?? '').replace(/^OP-/, 'PRO-')}`}</>
+                      {esVenc ? <>{n.detalle}</>
+                       : esPagoOnline ? <>{n.mensaje ?? `${formatCurrency(Number(n.data?.monto ?? 0))} — ${(n.data?.numero as string | undefined ?? n.numero ?? '').replace(/^OP-/, 'PRO-')}`}</>
                        : esPostventa ? <>Cliente insatisfecho en la encuesta post venta (producto {n.data?.productos ?? '–'}, entrega {n.data?.entrega ?? '–'}, atención {n.data?.atencion ?? '–'}) — <span className="font-mono" style={{ color: POSTVENTA_NOTIF.color }}>{n.numero?.replace(/^OP-/, 'PRO-')}</span></>
                        : esDevolucion ? <>{n.data?.por ?? 'Un vendedor'} registró la devolución <b>{formatCurrency(Number(n.precio_total ?? 0))}</b>{n.data?.cambio ? ` con cambio por ${n.data.cambio}` : ''} — <span className="font-mono" style={{ color: DEVOLUCION_NOTIF.color }}>{n.numero}</span></>
                        : esReintegro ? <>{n.data?.por ?? 'Un usuario'} devolvió <b>{formatCurrency(Number(n.precio_total ?? 0))}</b> en {n.data?.forma_pago ?? 'dinero'} — <span className="font-mono" style={{ color: REINTEGRO_NOTIF.color }}>{n.numero}</span></>
@@ -327,7 +337,7 @@ export function NotificationBell() {
                       </p>
                     )}
                     <div className="flex items-center gap-2 mt-1">
-                      {(!acento || esDemora) && !esPagoOnline && (
+                      {(!acento || esDemora) && !esPagoOnline && !esVenc && (
                         <span className="text-[11px] font-bold tabular-nums" style={{ color: esDemora ? DEMORA_NOTIF.color : '#34d399' }}>
                           {formatCurrency(Number(n.precio_total))}
                         </span>

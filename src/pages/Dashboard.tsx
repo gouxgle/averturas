@@ -16,6 +16,8 @@ import { DolarWidget, WeatherWidget } from '@/components/ClimaDolarStrip';
 import { AccionesEntrega } from '@/components/remitos/AccionesEntrega';
 import { CentroAlertas } from '@/components/CentroAlertas';
 import { AlertaBackups } from '@/components/AlertaBackups';
+import { VencimientosPlataforma } from '@/components/VencimientosPlataforma';
+import { useVencimientos } from '@/lib/vencimientos';
 
 // ── Tipos ────────────────────────────────────────────────────────────
 
@@ -114,6 +116,7 @@ const ESTADO_LABEL: Record<string, string> = {
 export function Dashboard() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const vencimientos = useVencimientos();
   const [data, setData] = useState<DashboardResumen | null>(null);
   const [loading, setLoading] = useState(true);
   const [enviandoWaIds, setEnviandoWaIds] = useState<Set<string>>(new Set());
@@ -181,11 +184,16 @@ export function Dashboard() {
         </div>
       </div>
 
+      {/* Vencimientos de la plataforma: arriba de todo si hay alarma; compacto y en su lugar si está todo en orden (solo admin) */}
+      <VencimientosPlataforma venc={vencimientos} lugar="arriba" />
+
       <AlertaBackups />
 
       <div className="mb-5">
         <CentroAlertas />
       </div>
+
+      <VencimientosPlataforma venc={vencimientos} lugar="normal" />
 
       {loading ? (
         <div className="flex flex-col xl:flex-row gap-5">

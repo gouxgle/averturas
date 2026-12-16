@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  CheckCircle2, XCircle, CreditCard, AlertTriangle, Target, Truck, MessageSquare, Bell, CalendarClock, Banknote, Undo2, Frown,
+  CheckCircle2, XCircle, CreditCard, AlertTriangle, Target, Truck, MessageSquare, Bell, CalendarClock, Banknote, Undo2, Frown, ShieldAlert,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
@@ -22,7 +22,7 @@ import { formatCurrency, cn } from '@/lib/utils';
  */
 
 export interface AvisoNotif {
-  tipo: 'presupuesto' | 'remito' | 'oportunidad' | 'entrega_dia_antes' | 'entrega_hora_antes' | 'compra_demorada' | 'reintegro' | 'devolucion' | 'postventa_insatisfecho' | 'pago_online';
+  tipo: 'presupuesto' | 'remito' | 'oportunidad' | 'entrega_dia_antes' | 'entrega_hora_antes' | 'compra_demorada' | 'reintegro' | 'devolucion' | 'postventa_insatisfecho' | 'pago_online' | 'vencimiento_plataforma';
   /** Solo pago_online: el servidor ya arma el texto. */
   titulo?: string; mensaje?: string;
   id: string;
@@ -148,6 +148,19 @@ export function presentar(n: AvisoNotif): Presentacion {
     };
   }
 
+  if (n.tipo === 'vencimiento_plataforma') {
+    const nivel = String(n.data?.nivel ?? '10_dias');
+    const critico = nivel === '3_dias' || nivel === 'vencido';
+    return {
+      titulo: n.detalle ?? 'Vencimiento de la plataforma',
+      detalle: nivel === 'vencido'
+        ? 'La plataforma está vencida: renovala hoy para no quedarte sin servicio.'
+        : 'Registrá la renovación en el Inicio cuando la pagues; hasta entonces el aviso sigue arriba de todo.',
+      cita: null, tono: critico ? 'rojo' : 'ambar', Icono: ShieldAlert,
+      ruta: '/', prioridad: critico ? 0 : 1,
+    };
+  }
+
   if (n.tipo === 'devolucion') {
     const cambio = n.data?.cambio ? ` Se llevó a cambio ${n.data.cambio}.` : '';
     return {
@@ -203,6 +216,7 @@ const EMERGE: Record<AvisoNotif['tipo'], boolean> = {
   devolucion:         true,   // un vendedor registró una devolución (solo le llega al admin)
   pago_online:        true,   // pago con Mercado Pago acreditado, reembolsado o con contracargo
   postventa_insatisfecho: true, // la encuesta post venta volvió con un puntaje bajo
+  vencimiento_plataforma: true, // alarma de renovación de la plataforma (solo le llega al admin)
   oportunidad:        false,
   entrega_dia_antes:  false,
 };
@@ -233,11 +247,14 @@ export function AvisosEmergentes() {
         // Las compras demoradas se acumulan (cada OC vencida es una): de a una por vez, si
         // no tapan media pantalla —y los botones de cualquier modal abierto— con la misma
         // novedad repetida. Al aceptar una, la siguiente aparece en el próximo poll.
-        if (prev.some(n => n.tipo === 'compra_demorada')) {
-          nuevos = nuevos.filter(n => n.tipo !== 'compra_demorada');
-        } else {
-          const demoras = nuevos.filter(n => n.tipo === 'compra_demorada');
-          nuevos = nuevos.filter(n => n.tipo !== 'compra_demorada').concat(demoras.slice(0, 1));
+        // Igual con los vencimientos de la plataforma (varios a la vez se apilaban sobre el dashboard en el celular).
+        for (const tipo of ['compra_demorada', 'vencimiento_plataforma'] as const) {
+          if (prev.some(n => n.tipo === tipo)) {
+            nuevos = nuevos.filter(n => n.tipo !== tipo);
+          } else {
+            const deEseTipo = nuevos.filter(n => n.tipo === tipo);
+            nuevos = nuevos.filter(n => n.tipo !== tipo).concat(deEseTipo.slice(0, 1));
+          }
         }
         if (nuevos.length === 0) return prev;
         const orden = (n: AvisoNotif) => presentar(n).prioridad;
