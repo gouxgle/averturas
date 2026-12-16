@@ -571,7 +571,10 @@ operaciones.get('/ventas-panel', async (c) => {
           ELSE 'baja'
         END AS prioridad,
         cob.cobrado_total,
+        cob.descuentos_total,
         cob.devuelto_a_saldo,
+        -- Única definición del saldo: vista operacion_cobranza (también para no vendidos)
+        COALESCE((SELECT oc.saldo FROM operacion_cobranza oc WHERE oc.operacion_id = o.id), o.precio_total)::numeric AS saldo,
         cob.credito_visita,
         vtp.numero AS visita_pendiente_numero,
         EXISTS (

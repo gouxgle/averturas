@@ -69,6 +69,9 @@ interface PresupuestoPanel {
   ultimo_contacto_canal: string | null;
   prioridad: 'alta' | 'media' | 'baja';
   cobrado_total: number;
+  descuentos_total?: number;
+  /** Saldo según la vista operacion_cobranza (bonificaciones, descuentos y devoluciones incluidos). */
+  saldo?: number;
   credito_visita: number;
   visita_pendiente_numero: string | null;
   tiene_items_a_relevar: boolean;
@@ -1473,10 +1476,13 @@ export function Presupuestos() {
       telefono: p.cliente.telefono,
       estado: p.aprobado_online_at ? 'Aprobado online' : estadoDoc(p.estado).label,
       total: p.precio_total,
-      cobrado: p.cobrado_total ?? 0,
+      cobrado: Number(p.cobrado_total ?? 0),
+      descuentos: Number(p.descuentos_total ?? 0),
+      saldo: Number(p.saldo ?? p.precio_total),
       validezIso: p.fecha_validez,
       respuesta: p.respuesta_cliente ? (RESPUESTA_CLIENTE[p.respuesta_cliente]?.label ?? humanizar(p.respuesta_cliente)) : '',
-      canal: canalCfg(p.ultimo_contacto_canal)?.label ?? '',
+      // Solo el canal: la antigüedad sale de otro dato (ultima_interaccion, que también cambia al crear un presupuesto).
+      ultimoContacto: canalCfg(p.ultimo_contacto_canal)?.label ?? '',
       visto: p.link_visto_at ? formatDate(p.link_visto_at) : (p.link_enviado ? 'No' : ''),
     }));
     descargarCsv(`presupuestos-${tab}-${fechaDiaAR(new Date())}.csv`, csvPresupuestos(filas));

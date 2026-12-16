@@ -391,7 +391,7 @@ function ReportesPeriodo({ selectorVista }: { selectorVista: React.ReactNode }) 
       ['Tipo', 'Monto', 'Cant'],
       ...data.top_tipos.map(t => [t.tipo, t.monto_total, t.cant_total]),
     ];
-    descargarCsv(`informe_${desde}_${hasta}.csv`, armarCsv(rows));
+    descargarCsv(`informe_${desde}_${hasta}.csv`, armarCsv(rows, { escapar: true }));
   };
 
   const totalMetodos = useMemo(() =>

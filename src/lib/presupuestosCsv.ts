@@ -1,8 +1,8 @@
-import { armarCsv, numeroExcelAR, type CeldaCsv } from './csv';
+import { armarCsv, celdaNumero, type CeldaCsv } from './csv';
 
 export const COLUMNAS_PRESUPUESTOS_CSV = [
-  'Número', 'Fecha de creación', 'Cliente', 'Teléfono', 'Estado', 'Total', 'Cobrado', 'Saldo',
-  'Válido hasta', 'Respuesta del cliente', 'Enviado por', 'Visto',
+  'Número', 'Fecha de creación', 'Cliente', 'Teléfono', 'Estado', 'Total', 'Cobrado', 'Descuentos', 'Saldo',
+  'Válido hasta', 'Respuesta del cliente', 'Último contacto', 'Visto',
 ];
 
 export interface FilaPresupuestoCsv {
@@ -13,10 +13,15 @@ export interface FilaPresupuestoCsv {
   estado: string;
   total: number;
   cobrado: number;
+  /** Bonificaciones y descuentos (vista operacion_cobranza). */
+  descuentos: number;
+  /** Saldo de la vista operacion_cobranza: única definición. */
+  saldo: number;
   /** 'AAAA-MM-DD...' o null */
   validezIso: string | null;
   respuesta: string;
-  canal: string;
+  /** Canal del último contacto con el cliente; no es el canal de envío de la proforma. */
+  ultimoContacto: string;
   visto: string;
 }
 
@@ -31,8 +36,8 @@ export function filasPresupuestosCsv(lista: FilaPresupuestoCsv[]): CeldaCsv[][] 
     COLUMNAS_PRESUPUESTOS_CSV,
     ...lista.map(p => [
       p.numero, p.fechaCreacion, p.cliente, p.telefono ?? '', p.estado,
-      numeroExcelAR(p.total), numeroExcelAR(p.cobrado), numeroExcelAR(Math.max(0, p.total - p.cobrado)),
-      ddmmaaaa(p.validezIso), p.respuesta, p.canal, p.visto,
+      celdaNumero(p.total), celdaNumero(p.cobrado), celdaNumero(p.descuentos), celdaNumero(p.saldo),
+      ddmmaaaa(p.validezIso), p.respuesta, p.ultimoContacto, p.visto,
     ]),
   ];
 }

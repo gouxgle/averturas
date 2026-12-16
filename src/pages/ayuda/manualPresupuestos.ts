@@ -75,7 +75,7 @@ export const MANUAL_PRESUPUESTOS: SeccionManual[] = [
         ],
       },
       { t: 'aviso', tono: 'info', texto: 'La **franja de color** del borde izquierdo indica el estado, igual que la etiqueta del nivel 1. Verde = aprobado, rojo = rechazado.' },
-      { t: 'p', texto: 'El botón **Exportar** (junto al buscador) baja a Excel la lista **tal como la estás viendo**: con la pestaña elegida, la búsqueda y el orden, y **todas** las filas, no solo las de la página. Trae número, fecha, cliente, teléfono, estado, total, cobrado, saldo, validez, respuesta del cliente, canal de envío y si lo vio. Si no hay presupuestos en la lista, el botón está deshabilitado.' },
+      { t: 'p', texto: 'El botón **Exportar** (junto al buscador) baja a Excel la lista **tal como la estás viendo**: con la pestaña elegida, la búsqueda y el orden, y **todas** las filas, no solo las de la página. Trae número, fecha, cliente, teléfono, estado, total, cobrado, descuentos, saldo (el mismo que ves en el detalle, con bonificaciones y devoluciones), validez, respuesta del cliente, canal del último contacto con el cliente (no es necesariamente el canal por el que se envió esa proforma) y si lo vio. Si no hay presupuestos en la lista, el botón está deshabilitado.' },
       { t: 'p', texto: 'La columna **Validez** tiene los botones **+7d** y **+15d**: extienden la fecha de validez sin abrir el presupuesto. Sirve cuando el cliente pidió tiempo y no querés que se vea vencido.' },
     ],
   },
