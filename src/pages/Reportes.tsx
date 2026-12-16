@@ -14,6 +14,7 @@ import { api } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 import { SectionHero } from '@/components/SectionHero';
 import { fechaDiaAR } from '@/lib/utils';
+import { armarCsv, descargarCsv } from '@/lib/csv';
 import { BalanceAnual } from './BalanceAnual';
 
 // ── Tipos ─────────────────────────────────────────────────────────────────────
@@ -390,12 +391,7 @@ function ReportesPeriodo({ selectorVista }: { selectorVista: React.ReactNode }) 
       ['Tipo', 'Monto', 'Cant'],
       ...data.top_tipos.map(t => [t.tipo, t.monto_total, t.cant_total]),
     ];
-    const csv = rows.map(r => r.join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = `informe_${desde}_${hasta}.csv`; a.click();
-    URL.revokeObjectURL(url);
+    descargarCsv(`informe_${desde}_${hasta}.csv`, armarCsv(rows));
   };
 
   const totalMetodos = useMemo(() =>

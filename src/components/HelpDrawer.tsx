@@ -84,6 +84,16 @@ const HELP_CONTENT: Record<HelpTopic, HelpTopicData> = {
         tip: 'Los ítems "a medida" no tienen precio fijo — ingresás el precio manualmente al agregar.',
       },
       {
+        id: 'exportar',
+        emoji: '📊',
+        title: 'Exportar la lista a Excel',
+        steps: [
+          { text: 'En Presupuestos, elegir la pestaña, buscar y ordenar como quieras' },
+          { text: 'Tocar "Exportar" (junto al buscador)' },
+          { text: 'Se baja un CSV con todas las filas de esa lista, que abre en Excel' },
+        ],
+      },
+      {
         id: 'compartir',
         emoji: '📤',
         title: 'Compartir con el cliente',

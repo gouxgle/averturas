@@ -9,6 +9,7 @@ import {
 import { api } from '@/lib/api';
 import { SectionHero } from '@/components/SectionHero';
 import { formatCurrency, fechaDiaAR } from '@/lib/utils';
+import { armarCsv, descargarCsv } from '@/lib/csv';
 
 // ── Tipos (espejo de server/src/lib/informes.ts → BalanceAnio) ───────────────
 
@@ -159,10 +160,6 @@ export function BalanceAnual({ selectorVista }: { selectorVista: ReactNode }) {
 
   const exportarCSV = () => {
     if (!data || !a) return;
-    const q = (v: string | number) => {
-      const s = String(v);
-      return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-    };
     const rows: (string | number)[][] = [
       ['BALANCE ANUAL', a.anio],
       ['Datos desde', data.primer_dato ?? ''],
@@ -209,11 +206,7 @@ export function BalanceAnual({ selectorVista }: { selectorVista: ReactNode }) {
       ['VENDEDORES', 'Presupuestos', 'Vendidos', 'Monto vendido'],
       ...a.vendedores.map(v => [v.nombre, v.presupuestos, v.vendidos, v.vendidos_monto]),
     ];
-    const csv = '﻿' + rows.map(r => r.map(q).join(',')).join('\n');
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
-    const el = document.createElement('a');
-    el.href = url; el.download = `balance_${a.anio}.csv`; el.click();
-    URL.revokeObjectURL(url);
+    descargarCsv(`balance_${a.anio}.csv`, armarCsv(rows, { bom: true, escapar: true }));
   };
 
   const hero = (

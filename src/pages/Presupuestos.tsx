@@ -9,11 +9,13 @@ import {
   X, Pen, Printer, Share2, Check, Phone, Mail, User,
   CreditCard, Truck, MapPin, Gift, Building2, Package,
   ChevronLeft, ChevronRight, MoreVertical, AlertTriangle,
-  Clock, MessageSquare, List, LayoutGrid, Download, Flame, Receipt, ShoppingCart, Ruler, Target,
+  Clock, MessageSquare, Download, Flame, Receipt, ShoppingCart, Ruler, Target,
   Eye, EyeOff, Undo2, Loader2, Wrench,
 } from 'lucide-react';
 import { api } from '@/lib/api';
-import { formatCurrency, formatDate, cn } from '@/lib/utils';
+import { formatCurrency, formatDate, cn, fechaDiaAR } from '@/lib/utils';
+import { descargarCsv } from '@/lib/csv';
+import { csvPresupuestos, type FilaPresupuestoCsv } from '@/lib/presupuestosCsv';
 import { haceCuanto } from '@/lib/utils';
 import type { EstadoOperacion } from '@/types';
 import { toast } from 'sonner';
@@ -1462,6 +1464,25 @@ export function Presupuestos() {
   ];
   const tabActual = TABS.find(t => t.value === tab) ?? TABS[0];
 
+  const exportarLista = () => {
+    if (filtrado.length === 0) return;
+    const filas: FilaPresupuestoCsv[] = filtrado.map(p => ({
+      numero: p.numero,
+      fechaCreacion: formatDate(p.created_at),
+      cliente: nombreCliente(p.cliente),
+      telefono: p.cliente.telefono,
+      estado: p.aprobado_online_at ? 'Aprobado online' : estadoDoc(p.estado).label,
+      total: p.precio_total,
+      cobrado: p.cobrado_total ?? 0,
+      validezIso: p.fecha_validez,
+      respuesta: p.respuesta_cliente ? (RESPUESTA_CLIENTE[p.respuesta_cliente]?.label ?? humanizar(p.respuesta_cliente)) : '',
+      canal: canalCfg(p.ultimo_contacto_canal)?.label ?? '',
+      visto: p.link_visto_at ? formatDate(p.link_visto_at) : (p.link_enviado ? 'No' : ''),
+    }));
+    descargarCsv(`presupuestos-${tab}-${fechaDiaAR(new Date())}.csv`, csvPresupuestos(filas));
+    toast.success(`${filas.length} presupuesto${filas.length === 1 ? '' : 's'} exportado${filas.length === 1 ? '' : 's'}`);
+  };
+
   const ORDENES: { value: Orden; label: string }[] = [
     { value: 'prioridad',   label: 'Prioridad' },
     { value: 'monto',       label: 'Monto mayor' },
@@ -1570,13 +1591,12 @@ export function Presupuestos() {
                 value={busqueda} onChange={e => setBusqueda(e.target.value)}
                 className="w-full pl-9 pr-4 py-2 border border-gray-200 rounded-lg text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-violet-500 bg-white" />
             </div>
-            <button className="flex items-center gap-1.5 px-3 py-2 bg-white border border-gray-200 rounded-lg text-xs text-gray-600 hover:border-gray-400 transition-all">
-              <Download size={13} /> Exportar
+            <button onClick={exportarLista} disabled={filtrado.length === 0}
+              aria-label="Exportar a Excel"
+              title={filtrado.length === 0 ? 'No hay presupuestos para exportar' : 'Exportar a Excel la lista que estás viendo'}
+              className="flex items-center justify-center gap-1.5 h-10 sm:h-9 px-3 bg-white border border-gray-200 rounded-lg text-xs text-gray-600 hover:border-gray-400 transition-all shrink-0 disabled:opacity-50 disabled:cursor-not-allowed">
+              <Download size={14} /> <span className="hidden sm:inline">Exportar</span>
             </button>
-            <div className="flex border border-gray-200 rounded-lg overflow-hidden">
-              <button className="p-2 bg-violet-50 border-r border-gray-200"><List size={14} className="text-violet-600" /></button>
-              <button className="p-2 bg-white hover:bg-gray-50"><LayoutGrid size={14} className="text-gray-600" /></button>
-            </div>
           </div>
 
           {/* Table */}
