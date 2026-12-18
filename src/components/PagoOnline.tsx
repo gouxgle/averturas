@@ -108,7 +108,7 @@ export function PagoOnline({ token, pago, aviso }: {
                 </li>
               ) : (
                 <li key={p.id} className="flex items-start gap-1.5 text-sm text-amber-700">
-                  <Clock size={15} className="shrink-0 mt-0.5" /> Pago en proceso de acreditación
+                  <Clock size={15} className="shrink-0 mt-0.5" /> Pendiente de acreditación {fmtM(p.monto)} — todavía no está pagado
                 </li>
               ))}
             </ul>

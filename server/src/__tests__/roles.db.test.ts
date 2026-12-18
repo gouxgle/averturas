@@ -47,7 +47,7 @@ describe('roles: vendedor', () => {
     ['PUT', '/api/empresa'], ['PUT', '/api/configuracion/mensajes/x'], ['POST', '/api/usuarios'],
     ['POST', '/api/backups/ejecutar'], ['DELETE', '/api/productos/1'], ['DELETE', '/api/clientes/1'],
     ['DELETE', '/api/catalogo/colores/1'], ['DELETE', '/api/catalogo/proveedores/1'],
-    ['POST', '/api/clientes/importar'], ['POST', '/api/stock/ajustar'],
+    ['POST', '/api/clientes/importar'], ['POST', '/api/stock/ajustar'], ['PUT', '/api/cobros-online/config'],
     ['DELETE', '/api/localidades/1'], ['DELETE', '/api/transportistas/1'],
   ])('%s %s -> 403', async (m, p) => {
     const r = await call('vendedor', m, p);

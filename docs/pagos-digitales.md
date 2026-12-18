@@ -1,6 +1,6 @@
 # Portal de pago para el cliente (Mercado Pago + transferencia con comprobante)
 
-Plan de diseño — 2026-12-18. Estado: **propuesta, pendiente de decisiones del usuario** (ver al final).
+Plan de diseño — 2026-12-18. Estado: **Etapa 1 (base) hecha en local, sin commit** (ver "Etapa 1: lo construido"); etapas 2-4 pendientes.
 Se apoya en lo ya construido para Mercado Pago (`docs/mercadopago.md`, apagado hasta tener credenciales).
 
 ## Objetivo
@@ -106,6 +106,50 @@ Mobile-first (es lo que va a usar el cliente), botones grandes, y sin datos pers
    manuales (Presupuestos, Recibos), changelog, revisión cruzada, prod con OK.
 5. *(Opcional, después)* **WhatsApp entrante automático**: leer los comprobantes que el cliente manda por WhatsApp y
    ponerlos solos en la cola. Requiere configurar el webhook de Evolution y resolver que test y prod comparten número.
+
+## Etapa 1: lo construido (2026-12-18)
+
+Decisiones del usuario: la transferencia **tiene descuento**; aplica **solo al pagar el TOTAL del saldo** (la seña por transferencia
+va a precio de lista, igual que MP); **confirmar/rechazar transferencias = solo admin**.
+
+**Migración** `20261218000001_portal_pago_base.sql`:
+- `empresa`: `pago_transf_habilitado`, `transf_descuento_pct` (0-50), `banco`, `titular_cuenta`, `cuit_cuenta`, `cbu`, `alias_cbu`.
+- `pagos_online`: **`canal`** (`mercadopago` | `transferencia`; las filas existentes quedan `mercadopago`). **`pagos_online.medio` NO se toca**:
+  sigue guardando el medio específico de MP (ej. "credit_card · visa") y se muestra en el detalle de la operación.
+  Estado nuevo `informado` (comprobante enviado, a verificar); confirmar = `aprobado`, rechazar = `rechazado`.
+  Columnas `comprobantes` (jsonb, rutas privadas), `comprobante_hash`, `nro_operacion`, `descuento_pct`, `monto_lista`, `verificado_por`,
+  `verificado_at`, `motivo_rechazo`, `origen` (`portal` | `whatsapp_operador`), `informado_at`. Índice único parcial
+  `uq_pagos_online_informado` (un solo `informado` por operación) e índice por `comprobante_hash`.
+
+**`server/src/lib/cbu.ts`**: `cbuValido` (22 dígitos + dos DV del BCRA), `aliasValido` (6-20, letras/números/punto/guion), `normalizarCbu`.
+
+**`GET|PUT /api/cobros-online/config`** (`routes/cobrosOnline.ts`, solo admin, también el GET; `/cobros-online/**` en `SOLO_ADMIN`):
+`{ mercadopago: { habilitado, sena_pct, cuotas_max, enviar_recibo_whatsapp, credenciales }, transferencia: { habilitado, descuento_pct, banco, titular, cuit, cbu, alias } }`.
+El PUT acepta cualquiera de las dos secciones. CBU/alias/CUIT inválidos → 400; habilitar la transferencia sin titular y CBU o alias → 409;
+MP sin credenciales en el servidor → 409. CBU se guarda solo con dígitos y el CUIT con guiones. `/api/mercadopago/config` sigue igual.
+
+**`lib/portalPago.ts` → `opcionesDePago(q, operacionId)`**:
+`{ saldo, cobrado, en_verificacion, en_proceso, disponible, sena_pct, cuotas_max, mercadopago: { sena: {monto}|null, total: {monto_lista, descuento_pct, monto}|null }, transferencia: { sena, total, descuento_origen: 'alternativa'|'config'|null, forma_pago_alternativa_id } }`.
+- `disponible` = saldo − transferencias `informado` − MP `en_proceso` (no se pide dos veces lo mismo).
+- Seña igual en ambos medios (`calcularOpciones`, acotada a lo disponible). Total MP = disponible, sin descuento.
+- Total transferencia: % de la alternativa de `operacion_formas_pago` cuyo nombre (sin tildes) contiene "transferencia" (aunque sea 0 %); si no hay, `empresa.transf_descuento_pct`.
+- El descuento recae **solo sobre la parte de productos del saldo**: `disponible × (productos − bonificación) / (productos − bonificación + instalación + envío) × pct`,
+  a 2 decimales y nunca más de lo que `crearRecibo` permite (pct × productos netos − descuentos de forma de pago de recibos previos).
+
+**Descuento de recibos validado** (`crearRecibo`, `opts.userRol`): con `forma_pago_alternativa_id` la alternativa debe ser de la operación (409) y el descuento no
+puede superar su % (409 "El descuento no coincide con la forma de pago elegida"); sin alternativa, un descuento manual solo lo aplica un admin
+(403 "Solo un administrador puede aplicar un descuento manual"; el webhook de MP, sin rol, no tiene descuentos). La bonificación del presupuesto no cuenta como manual.
+
+**Mercado Pago**: `en_proceso` con más de 7 días sin novedad se resuelven con `vencerEnProcesoHuerfanos(operacionId)` (se llama al leer el link público y al
+pagar): sin `mp_payment_id` → `cancelado`; con id se consulta a MP (`procesarPago`: aprobado crea el recibo, cancelado/rechazado se refleja) y si sigue
+pendiente → `cancelado` (recuperable: si el pago llega después el webhook lo aprueba). Si MP no responde no se toca. `PagoOnline.tsx` ya muestra los
+`en_proceso` como "Pendiente de acreditación" (no como pagados).
+
+### Reglas para la etapa 3 (a implementar entonces)
+- **Confirmar una transferencia** va en una transacción con `SELECT ... FOR UPDATE` de la operación, **recalculando el saldo antes de crear el recibo** y
+  tratando el excedente de forma explícita (aviso/tarea de prioridad alta), nunca un saldo negativo silencioso.
+- **Al informar una transferencia** se vencen atómicamente las preferencias de Mercado Pago pendientes de esa operación (`vencerPreferencia`), y **todo cobro
+  (MP o confirmación) revalida el saldo**.
 
 ## Decisiones pendientes del usuario
 1. ¿La transferencia tiene **descuento** (y de cuánto) o va a precio de lista como Mercado Pago?

@@ -48,6 +48,7 @@ import comentariosRoutes     from './routes/comentarios.js';
 import changelogRoutes       from './routes/changelog.js';
 import facturacionRoutes     from './routes/facturacion.js';
 import mercadopagoRoutes     from './routes/mercadopago.js';
+import cobrosOnlineRoutes    from './routes/cobrosOnline.js';
 import { iniciarTrabajosFiscales } from './lib/fiscal/trabajos.js';
 import actividadRoutes       from './routes/actividad.js';
 import * as Sentry from '@sentry/node';
@@ -170,6 +171,7 @@ apiAuth.route('/changelog',        changelogRoutes);
 apiAuth.route('/actividad',        actividadRoutes);
 apiAuth.route('/facturacion',      facturacionRoutes);
 apiAuth.route('/mercadopago',      mercadopagoRoutes);
+apiAuth.route('/cobros-online',    cobrosOnlineRoutes);
 
 api.route('/', apiAuth);
 app.route('/api', api);

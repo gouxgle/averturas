@@ -4,7 +4,7 @@ import { nombreItem } from '../lib/nombreItem.js';
 import { db } from '../db.js';
 import { agendarRecotizacion } from '../lib/tareas.js';
 import {
-  calcularOpciones, pagoOnlineActivo, crearPreferencia, vencerPreferencia, PREFERENCIA_VIGENCIA_HORAS, procesarPago, validarFirmaWebhook, MPError,
+  calcularOpciones, vencerEnProcesoHuerfanos, pagoOnlineActivo, crearPreferencia, vencerPreferencia, PREFERENCIA_VIGENCIA_HORAS, procesarPago, validarFirmaWebhook, MPError,
 } from '../lib/mercadopago.js';
 import {
   sendProformaAceptada, sendProformaRechazada,
@@ -109,6 +109,7 @@ const ESTADOS_CON_PAGO = ['aprobado', 'en_produccion', 'listo', 'instalado', 'en
 async function pagoOnlineDe(rev: RevisionRow) {
   if (!ESTADOS_CON_PAGO.includes(rev.estado_actual)) return null;
   if (!(await pagoOnlineActivo())) return null;
+  await vencerEnProcesoHuerfanos(rev.operacion_id);
   const [op, { rows: pagos }] = await Promise.all([
     calcularOpciones(rev.operacion_id),
     db.query(`
@@ -266,6 +267,7 @@ pub.post('/presupuesto/:token/pagar', async (c) => {
   const parsed = PagarSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: 'Elegí si querés señar o pagar el total' }, 400);
   const { tipo } = parsed.data;
+  await vencerEnProcesoHuerfanos(rev.operacion_id);
 
   // Una transacción por operación (la preferencia se crea DENTRO, con la operación bloqueada): dos pestañas
   // simultáneas no crean dos preferencias por el mismo saldo; la segunda reutiliza la URL de la primera.

@@ -390,7 +390,7 @@ recibos.post('/', async (c) => {
   const client: pkg.PoolClient = await db.connect();
   try {
     await client.query('BEGIN');
-    const { recibo: rec, reserva, bonif } = await crearRecibo(client, b, { userId: user?.id || null });
+    const { recibo: rec, reserva, bonif } = await crearRecibo(client, b, { userId: user?.id || null, userRol: user?.rol ?? null });
     await client.query('COMMIT');
 
     // Cerrar compromisos pendientes si la operación quedó completamente pagada

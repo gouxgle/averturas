@@ -6,7 +6,7 @@ import { generarPDFRecibo } from './pdf.js';
 import { enviarWhatsappPdf, normalizarNumeroAR } from './whatsapp.js';
 import { hoyAR } from './fechas.js';
 import { siguienteNumero } from './numeracion.js';
-import { tomarBonificacionEnRecibo } from './bonificacion.js';
+import { tomarBonificacionEnRecibo, baseBonificable } from './bonificacion.js';
 import { asentarSaldoFavor, saldoFavorDe, montoEnSaldoFavor } from './saldoFavor.js';
 import { sincronizarReserva, type ReservaResultado } from './reservas.js';
 
@@ -15,7 +15,7 @@ export type ReciboInput = z.infer<typeof ReciboSchema>;
 
 /** Error de negocio al crear un recibo: la ruta lo traduce a `{ error, ...extra }` con ese status. */
 export class ReciboError extends Error {
-  constructor(message: string, public status: 409 | 422, public extra?: Record<string, unknown>) {
+  constructor(message: string, public status: 403 | 409 | 422, public extra?: Record<string, unknown>) {
     super(message);
     this.name = 'ReciboError';
   }
@@ -105,6 +105,47 @@ export interface CrearReciboResultado {
 }
 
 /**
+ * El descuento de un recibo NO se confía al navegador:
+ *  - Con `forma_pago_alternativa_id`: la alternativa tiene que ser de ESTA operación (409) y el descuento por forma de
+ *    pago (monto_descuento − la bonificación del presupuesto que toma el recibo) no puede pasar de lo que da su %
+ *    sobre los productos ya bonificados (precio de lista, sin instalación ni envío). Si el recibo no toma bonificación,
+ *    también se compara `descuento_pct` con el % de la alternativa (+0,01 de tolerancia). 409 si no coincide.
+ *  - Sin alternativa: un descuento manual (por encima de la bonificación del presupuesto) solo lo puede aplicar un
+ *    administrador (403). Un proceso del sistema (userRol null) tampoco puede: no tiene descuentos manuales.
+ * Se corre después de `tomarBonificacionEnRecibo` (la operación ya tiene la bonificación definitiva).
+ */
+async function validarDescuentoDelRecibo(
+  client: pkg.PoolClient, b: ReciboInput, bonifAplicada: number, rol: string | null,
+): Promise<void> {
+  const montoDescuento = Number(b.monto_descuento ?? 0);
+  const descuentoPct = Number(b.descuento_pct ?? 0);
+  const deFormaPago = Math.round((montoDescuento - bonifAplicada) * 100) / 100;
+
+  if (b.forma_pago_alternativa_id) {
+    const { rows: [alt] } = b.operacion_id
+      ? await client.query(`SELECT descuento_pct FROM operacion_formas_pago WHERE id = $1 AND operacion_id = $2`,
+          [b.forma_pago_alternativa_id, b.operacion_id])
+      : { rows: [] as { descuento_pct: string }[] };
+    if (!alt) throw new ReciboError('La forma de pago elegida no pertenece al presupuesto de este recibo', 409);
+    const pct = Number(alt.descuento_pct);
+    let excede = bonifAplicada <= 0.009 && descuentoPct > pct + 0.01;
+    if (!excede && deFormaPago > 0.009) {
+      const { rows: items } = await client.query(
+        `SELECT precio_unitario, cantidad FROM operacion_items WHERE operacion_id = $1`, [b.operacion_id]);
+      const { rows: [op] } = await client.query(`SELECT bonificacion_monto FROM operaciones WHERE id = $1`, [b.operacion_id]);
+      const neto = Math.max(baseBonificable(items) - Number(op?.bonificacion_monto ?? 0), 0);
+      excede = deFormaPago > Math.round(neto * pct) / 100 + 0.02;
+    }
+    if (excede) throw new ReciboError('El descuento no coincide con la forma de pago elegida', 409);
+    return;
+  }
+
+  if (deFormaPago > 0.009 || (descuentoPct > 0 && bonifAplicada <= 0.009 && montoDescuento > 0.009)) {
+    if (rol !== 'admin') throw new ReciboError('Solo un administrador puede aplicar un descuento manual', 403);
+  }
+}
+
+/**
  * Crea un recibo DENTRO de la transacción del llamador (`client` con BEGIN hecho; no hace COMMIT ni ROLLBACK).
  * Valida medios de pago y saldo a favor, numera, inserta ítems/pagos, asienta el saldo a favor, crea el
  * compromiso y sincroniza la reserva. Lanza `ReciboError` (409/422) o `BonificacionError`.
@@ -113,7 +154,7 @@ export interface CrearReciboResultado {
 export async function crearRecibo(
   client: pkg.PoolClient,
   b: ReciboInput,
-  opts: { userId: string | null },
+  opts: { userId: string | null; /** Rol de quien cobra (null = proceso del sistema, p. ej. el webhook de Mercado Pago). */ userRol?: string | null },
 ): Promise<CrearReciboResultado> {
   const userId = opts.userId;
   const items = b.items ?? [];
@@ -141,6 +182,8 @@ export async function crearRecibo(
     operacion_id: b.operacion_id, monto_descuento: montoDescuento,
     aplicado: b.bonificacion_presupuesto_monto, cambio: b.bonificacion_presupuesto,
   });
+
+  await validarDescuentoDelRecibo(client, b, bonif.aplicado, opts.userRol ?? null);
 
   const { rows: [rec] } = await client.query(`
     INSERT INTO recibos

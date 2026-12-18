@@ -13,7 +13,7 @@ Flujo: presupuesto → aprobación → recibo de pago → remito de entrega.
 - **Pagos con Mercado Pago** (proformas aprobadas online): estado, decisiones, contrato y puesta en marcha en
   `docs/mercadopago.md`. Apagado hasta tener credenciales (`MP_ACCESS_TOKEN`, `MP_WEBHOOK_SECRET`) y activarlo en Configuración.
 - **Portal de pago del cliente** (MP + transferencia con comprobante verificada por un operador): diseño y etapas en
-  `docs/pagos-digitales.md` (propuesta 2026-12-18, esperando decisiones del usuario).
+  `docs/pagos-digitales.md` (2026-12-18: etapa 1 hecha, base de datos + config `/api/cobros-online/config` + `lib/portalPago.ts`; faltan portal, cola del operador y puesta en marcha).
 
 ## Pendientes y estado al 2026-09-23 (leer al empezar una sesión)
 
@@ -479,6 +479,10 @@ previa en `src/lib/devolucion.ts`, con tests de los mismos casos — si cambia u
   devuelve `saldo` y `devuelto_a_saldo`.
 - **Una operación pasa a `entregado` solo con su remito entregado**: `PATCH /operaciones/:id/estado` responde 409
   sin él, porque el remito es lo que descuenta stock, guarda quién recibió y agenda el post venta.
+- **El descuento de un recibo se valida en el servidor** (`validarDescuentoDelRecibo` en `lib/recibos.ts`, 2026-12-18): con
+  `forma_pago_alternativa_id` la alternativa debe ser de esa operación (409) y el descuento no puede pasar de su % sobre los productos ya
+  bonificados (409 "El descuento no coincide con la forma de pago elegida"); sin alternativa, un descuento manual (por encima de la
+  bonificación del presupuesto) solo lo aplica un admin (403). `crearRecibo` recibe `opts.userRol`; sin rol (webhook MP) no hay descuentos manuales.
 - **Editar un recibo conserva su descuento** (`PUT /recibos/:id` ignora `monto_descuento`, `descuento_pct` y la bonificación que
   mande el navegador y recalcula `monto_lista`). Para cambiarlos: anular y emitir otro. Subir el importe por encima del saldo responde 409.
 - **Bonificación del presupuesto** (opcional, % o monto fijo, `operaciones.bonificacion_*`): `precio_total` sigue

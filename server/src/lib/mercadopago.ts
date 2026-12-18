@@ -323,6 +323,44 @@ export async function procesarPago(paymentId: string | number, opts?: { operacio
   return resultado;
 }
 
+/** Días sin novedad tras los que un pago de Mercado Pago `en_proceso` se considera huérfano. */
+export const EN_PROCESO_HUERFANO_DIAS = 7;
+
+/**
+ * Pagos de MP `en_proceso` (ej. efectivo en Rapipago que nunca se pagó) con más de 7 días sin novedad:
+ *  - sin `mp_payment_id` (nunca llegó el aviso) → `cancelado`;
+ *  - con `mp_payment_id` → se consulta a MP (`procesarPago`, la fuente de verdad: si lo aprobó crea el recibo; si lo
+ *    canceló/rechazó lo refleja). Si MP lo sigue dando por pendiente pasados 7 días (la preferencia vive 48 h y los
+ *    cupones de efectivo vencen antes) → `cancelado`. Si MP no responde, no se toca (se reintenta en la próxima).
+ * `cancelado` es recuperable: si el pago llegara después, el webhook lo pasa a `aprobado` y crea el recibo.
+ * Best-effort: nunca lanza. Devuelve cuántos cerró.
+ */
+export async function vencerEnProcesoHuerfanos(operacionId: string): Promise<number> {
+  let cerrados = 0;
+  try {
+    const { rows } = await db.query(`
+      SELECT id, mp_payment_id FROM pagos_online
+      WHERE operacion_id = $1 AND canal = 'mercadopago' AND estado = 'en_proceso'
+        AND updated_at < now() - make_interval(days => $2::int)`, [operacionId, EN_PROCESO_HUERFANO_DIAS]);
+    for (const p of rows) {
+      try {
+        if (p.mp_payment_id) {
+          const r = await procesarPago(p.mp_payment_id);
+          if (r.estado !== 'en_proceso') { cerrados++; continue; }
+        }
+        const { rowCount } = await db.query(
+          `UPDATE pagos_online SET estado = 'cancelado', updated_at = now() WHERE id = $1 AND estado = 'en_proceso'`, [p.id]);
+        cerrados += rowCount ?? 0;
+      } catch (err) {
+        console.error('[mp] vencer en_proceso huérfano:', err instanceof Error ? err.message : err);
+      }
+    }
+  } catch (err) {
+    console.error('[mp] buscar en_proceso huérfanos:', err instanceof Error ? err.message : err);
+  }
+  return cerrados;
+}
+
 /** Lo que va después del COMMIT del recibo: compromisos, actividad y envío del PDF (best-effort). */
 async function despuesDelRecibo(
   rc: { id: string; numero: string; operacionId: string; clienteId: string; tipo: string }, monto: number,
