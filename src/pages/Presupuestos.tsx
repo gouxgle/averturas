@@ -32,6 +32,7 @@ import { PanelReserva } from '@/components/presupuestos/PanelReserva';
 import { NuevoServicio } from '@/components/servicios/NuevoServicio';
 import { ParaRecuperar, type ResumenRec, type SegmentoElegido } from '@/components/presupuestos/ParaRecuperar';
 import { FranjaRecotizar } from '@/components/agenda/FranjaRecotizar';
+import { PagosDelPresupuesto, type PagoDelPresupuesto } from '@/components/pagos/PagosDelPresupuesto';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -131,7 +132,9 @@ interface OpDetalle {
   /** Pagos con Mercado Pago hechos desde el link público de la proforma. */
   pagos_online?: {
     id: string; tipo: 'sena' | 'total'; monto: number;
-    estado: 'pendiente' | 'aprobado' | 'en_proceso' | 'rechazado' | 'cancelado' | 'reembolsado' | 'contracargo';
+    estado: 'pendiente' | 'informado' | 'aprobado' | 'en_proceso' | 'rechazado' | 'cancelado' | 'reembolsado' | 'contracargo';
+    canal?: 'mercadopago' | 'transferencia'; origen?: 'portal' | 'whatsapp_operador'; nro_operacion?: string | null;
+    motivo_rechazo?: string | null; informado_at?: string | null;
     mp_payment_id: string | null; medio: string | null; cuotas: number | null;
     comision: number | null; monto_neto: number | null;
     recibo_id: string | null; recibo_numero: string | null;
@@ -172,16 +175,6 @@ interface OpDetalle {
 }
 
 // ── Constants ─────────────────────────────────────────────────────────────────
-
-const PAGO_ONLINE_ESTADO: Record<string, { label: string; cls: string }> = {
-  aprobado:    { label: 'Aprobado',     cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-  pendiente:   { label: 'Pendiente',    cls: 'bg-gray-100 text-gray-700 border-gray-200' },
-  en_proceso:  { label: 'En proceso',   cls: 'bg-amber-50 text-amber-700 border-amber-200' },
-  rechazado:   { label: 'Rechazado',    cls: 'bg-red-50 text-red-700 border-red-200' },
-  cancelado:   { label: 'Cancelado',    cls: 'bg-gray-100 text-gray-600 border-gray-200' },
-  reembolsado: { label: 'Reembolsado',  cls: 'bg-sky-50 text-sky-700 border-sky-200' },
-  contracargo: { label: 'Contracargo',  cls: 'bg-red-50 text-red-700 border-red-200' },
-};
 
 type Tab = 'todos' | 'seguimiento' | 'sin_respuesta' | 'por_vencer' | 'vencidos' | 'aprobados' | 'perdidos' | 'recuperar';
 type Orden = 'prioridad' | 'monto' | 'vencimiento' | 'reciente';
@@ -1163,32 +1156,9 @@ function PresupuestoModal({
               </div>
             )}
 
-            {op.pagos_online && op.pagos_online.length > 0 && (
-              <div className="px-5 py-3 border-t border-gray-200" data-testid="pagos-online">
-                <p className="text-[11px] font-bold uppercase tracking-wide text-gray-500 mb-2">Pagos online (Mercado Pago)</p>
-                <div className="space-y-2">
-                  {op.pagos_online.map(pg => {
-                    const est = PAGO_ONLINE_ESTADO[pg.estado] ?? { label: pg.estado, cls: 'bg-gray-100 text-gray-700 border-gray-200' };
-                    const medio = [pg.medio, pg.cuotas && pg.cuotas > 1 ? `${pg.cuotas} cuotas` : pg.cuotas === 1 ? '1 pago' : null].filter(Boolean).join(' · ');
-                    return (
-                      <div key={pg.id} className="rounded-xl border border-gray-200 px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-                        <span className="text-sm font-bold text-gray-800 tabular-nums">{formatCurrency(Number(pg.monto))}</span>
-                        <span className="text-xs text-gray-600">{pg.tipo === 'sena' ? 'Seña' : 'Pago total'}</span>
-                        <span className={cn('text-[11px] font-semibold px-2 py-0.5 rounded-full border', est.cls)}>{est.label}</span>
-                        <span className="text-[11px] text-gray-500">{formatDate(pg.aprobado_at ?? pg.created_at)}</span>
-                        {medio && <span className="text-xs text-gray-600 basis-full sm:basis-auto">{medio}</span>}
-                        {pg.comision != null && Number(pg.comision) > 0 && (
-                          <span className="text-xs text-gray-600">Comisión {formatCurrency(Number(pg.comision))}</span>
-                        )}
-                        {pg.recibo_numero && (
-                          <span className="text-xs text-gray-700 sm:ml-auto">Recibo <span className="font-mono font-semibold">{pg.recibo_numero}</span></span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+            <PagosDelPresupuesto operacionId={op.id} aprobado={['aprobado', 'en_produccion', 'listo', 'instalado', 'entregado'].includes(op.estado)}
+              saldo={Math.max(0, total - Number(op.cobrado_total ?? 0) - Number(op.total_descuentos ?? 0) - Number(op.devuelto_a_saldo ?? 0))}
+              pagos={(op.pagos_online ?? []) as PagoDelPresupuesto[]} onCambio={() => { void cargarDetalle(); onRefresh(); }} />
 
             {/* Devolución: solo si ya se entregó o instaló algo (el asistente avisa si no hay mercadería entregada) */}
             {['instalado', 'entregado'].includes(op.estado) && (

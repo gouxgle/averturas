@@ -1,6 +1,6 @@
 # Portal de pago para el cliente (Mercado Pago + transferencia con comprobante)
 
-Plan de diseño — 2026-12-18. Estado: **Etapa 1 (base) hecha en local, sin commit** (ver "Etapa 1: lo construido"); etapas 2-4 pendientes.
+Plan de diseño — 2026-12-18. Estado: **Etapas 1 (base) y 2 (portal del cliente) hechas en local, sin commit** (ver "Etapa 1" y "Etapa 2"); etapas 3-4 pendientes.
 Se apoya en lo ya construido para Mercado Pago (`docs/mercadopago.md`, apagado hasta tener credenciales).
 
 ## Objetivo
@@ -150,6 +150,48 @@ pendiente → `cancelado` (recuperable: si el pago llega después el webhook lo 
   tratando el excedente de forma explícita (aviso/tarea de prioridad alta), nunca un saldo negativo silencioso.
 - **Al informar una transferencia** se vencen atómicamente las preferencias de Mercado Pago pendientes de esa operación (`vencerPreferencia`), y **todo cobro
   (MP o confirmación) revalida el saldo**.
+
+## Etapa 3: lo construido (2026-12-18, local, sin commit)
+
+`routes/pagosOnline.ts` (`/api/pagos-online`) + `lib/verificacionPagos.ts`; resumen de contrato en `CLAUDE.md`. Confirmar/rechazar = solo admin;
+registrar un pago informado (`POST /operacion/:id/informar`, multipart) y mandar el link de pago (`POST /operacion/:id/link-de-pago`): admin y vendedor.
+Confirmar bloquea pago y operación (`FOR UPDATE`), recalcula el saldo, crea el recibo «Transferencia» (con su descuento y alternativa), y avisa por WhatsApp
+(`pago_confirmado` + PDF) best-effort. El comprobante vive solo en `pagos_online.comprobantes` (privado), nunca en `recibos.comprobantes`.
+UI: Recibos → «Pagos a verificar» (`components/pagos/`), `PagosDelPresupuesto`, aviso `transferencia_informada` (solo admin).
+
+## Etapa 2: portal del cliente (2026-12-18)
+
+**Archivos privados** (`lib/archivosPrivados.ts`): `guardarComprobante(buffer, nombre) → { ruta, hash, mime }` valida por magic bytes (JPEG, PNG, WEBP, HEIC/HEIF
+→ sharp a webp 1600 px q82; PDF tal cual), tope 10 MB (413), formato inválido o HEIC que sharp no lee → 422 "Formato no soportado, mandá foto JPG o PDF"; el hash es
+sha256 del contenido ORIGINAL; guarda en `uploads/privado/comprobantes/<uuid>.<webp|pdf>` y devuelve la ruta relativa `privado/comprobantes/<archivo>` (es lo que va en
+`pagos_online.comprobantes`). `leerComprobante(ruta) → { buffer, mime }` (la etapa 3 lo sirve con sesión; ruta fuera de `uploads/privado` → `ArchivoError` 400).
+`bloquearUploadsPrivados` (montado en `index.ts` antes del `serveStatic`) responde 404 a `/uploads/privado/*` (también codificado). Errores: `ArchivoError{status}`.
+
+**Plantillas** (migración `20261218000002`): `pago_informado_recibido`, `pago_confirmado`, `pago_rechazado` (`{{motivo}}`, `{{link}}`), `link_de_pago` (`{{link}}`);
+variables comunes `{{nombre}} {{monto}} {{numero}}`. `lib/portalPagoMensajes.ts` → `enviarMensajePago(operacionId, clave, { monto?, motivo?, link? })` (best-effort, nunca lanza) y
+`montoTexto()`; la etapa 3 puede usarlo. La migración agrega `pagos_online.forma_pago_alternativa_id` (FK a `operacion_formas_pago`; se completa solo en el total por transferencia
+cuando el descuento sale de una alternativa del presupuesto).
+
+**Endpoints públicos** (`routes/pub.ts`, todos con token UUID de revisión vigente):
+- `GET /pub/presupuesto/:token` → `pago_online` (null si la proforma no está aprobada o ningún medio está habilitado):
+  `{ disponible, motivo?, saldo, cobrado, en_verificacion, disponible_monto, sena_pct, cuotas_max, medios: { mercadopago: {habilitado, sena:{monto}|null, total:{monto_lista, descuento_pct, monto}|null} | null,
+  transferencia: {habilitado, sena, total, banco, titular, cuit, cbu, alias} | null }, pagos: [{id, canal, tipo, monto, estado, created_at, aprobado_at}] }`. `pagos` solo trae `aprobado`/`informado`/`en_proceso`.
+  Los datos bancarios salen solo con la transferencia habilitada (flag + titular + CBU o alias). Reemplaza al formato viejo (`sena_monto`/`total_monto`).
+- `POST /pub/presupuesto/:token/pagar` (MP): igual, pero el monto sale de `opcionesDePago` (disponible, ya sin lo en verificación ni en proceso); 409 "Ya hay un pago en camino…" si no queda disponible.
+- `POST /pub/presupuesto/:token/transferencia` (multipart `tipo` sena|total, `nro_operacion` ≤60, `comprobante`): una transacción con `FOR UPDATE` de la operación → recalcula `opcionesDePago`, monto del
+  servidor (seña a lista o total con descuento), 409 "Ya hay un comprobante en verificación", 409 "Este comprobante ya fue enviado antes" (hash en cualquier `pagos_online`), 422 formato, 503 transferencia
+  deshabilitada, 400 sin archivo/tipo. Inserta `pagos_online` `{canal:'transferencia', estado:'informado', monto, monto_lista, descuento_pct, forma_pago_alternativa_id, comprobantes:[ruta], comprobante_hash,
+  nro_operacion, origen:'portal', informado_at, notif_leida:false}`, cancela en la misma transacción las preferencias MP `pendiente` y tras el COMMIT las vence en MP (best-effort), Actividad
+  (`presupuesto` / `pago_informado`, usuario "Cliente (portal de pago)") y WhatsApp `pago_informado_recibido`. Responde `{ id, estado:'informado', monto }`. Límite propio: 10 envíos por hora por IP.
+  Si algo falla después de guardar el archivo, se borra.
+
+**Frontend**: `src/components/PortalPago.tsx` reemplaza a `PagoOnline.tsx` (borrado); tipos en `src/lib/pagoOnline.ts`. Tarjeta "Pagá tu pedido" en la pantalla de aprobado y en la de proforma ya aprobada; con
+`?pagar=1` (link de pago) la página abre directo en esa tarjeta aunque `aprobado_online_at` no esté. Pasos: ¿Cuánto? (seña / total, con "por transferencia $Z (-N%)") → ¿Cómo? (Mercado Pago / Transferencia) →
+datos con "Copiar" (CBU, alias, CUIT) y "Ya transferí" → comprobante (foto/PDF + N° de operación opcional) → "¡Recibimos tu comprobante!". Alternativa "¿Preferís mandarlo por WhatsApp?" (wa.me al teléfono de la empresa).
+El aviso "Tenés un pago de $X en verificación" suma lo realmente transferido (los montos se calculan sobre el valor de lista, que puede ser mayor). El retorno de Mercado Pago (`useRetornoMercadoPago`) no cambió.
+
+**Tests**: `portalPagoPublico.db.test.ts` (11). Los tests DB de `empresa` (`mercadopago`, `portalPago`, `portalPagoPublico`) comparten la fila de empresa: correrlos con `--no-file-parallelism`
+(en paralelo se pisan entre sí, también antes de esta etapa).
 
 ## Decisiones pendientes del usuario
 1. ¿La transferencia tiene **descuento** (y de cuánto) o va a precio de lista como Mercado Pago?

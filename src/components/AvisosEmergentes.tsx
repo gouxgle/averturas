@@ -22,7 +22,7 @@ import { formatCurrency, cn } from '@/lib/utils';
  */
 
 export interface AvisoNotif {
-  tipo: 'presupuesto' | 'remito' | 'oportunidad' | 'entrega_dia_antes' | 'entrega_hora_antes' | 'compra_demorada' | 'reintegro' | 'devolucion' | 'postventa_insatisfecho' | 'pago_online' | 'vencimiento_plataforma';
+  tipo: 'presupuesto' | 'remito' | 'oportunidad' | 'entrega_dia_antes' | 'entrega_hora_antes' | 'compra_demorada' | 'reintegro' | 'devolucion' | 'postventa_insatisfecho' | 'pago_online' | 'vencimiento_plataforma' | 'transferencia_informada';
   /** Solo pago_online: el servidor ya arma el texto. */
   titulo?: string; mensaje?: string;
   id: string;
@@ -148,6 +148,17 @@ export function presentar(n: AvisoNotif): Presentacion {
     };
   }
 
+  if (n.tipo === 'transferencia_informada') {
+    const proformaOp = String(n.data?.numero ?? n.numero ?? '').replace(/^OP-/, 'PRO-');
+    const monto = formatCurrency(Number(n.data?.monto ?? n.precio_total ?? 0));
+    return {
+      titulo: `Transferencia informada: ${monto} — ${proformaOp}`,
+      detalle: `${quien !== '—' ? `${quien}: ` : ''}hay un comprobante para verificar${n.data?.origen === 'whatsapp_operador' ? ' (cargado desde WhatsApp)' : ''}. Confirmalo cuando veas la plata en el banco.`,
+      cita: null, tono: 'celeste', Icono: CreditCard,
+      ruta: '/recibos?tab=verificar', prioridad: 0,
+    };
+  }
+
   if (n.tipo === 'vencimiento_plataforma') {
     const nivel = String(n.data?.nivel ?? '10_dias');
     const critico = nivel === '3_dias' || nivel === 'vencido';
@@ -216,6 +227,7 @@ const EMERGE: Record<AvisoNotif['tipo'], boolean> = {
   devolucion:         true,   // un vendedor registró una devolución (solo le llega al admin)
   pago_online:        true,   // pago con Mercado Pago acreditado, reembolsado o con contracargo
   postventa_insatisfecho: true, // la encuesta post venta volvió con un puntaje bajo
+  transferencia_informada: true, // comprobante de transferencia a verificar (solo le llega al admin)
   vencimiento_plataforma: true, // alarma de renovación de la plataforma (solo le llega al admin)
   oportunidad:        false,
   entrega_dia_antes:  false,
@@ -248,7 +260,7 @@ export function AvisosEmergentes() {
         // no tapan media pantalla —y los botones de cualquier modal abierto— con la misma
         // novedad repetida. Al aceptar una, la siguiente aparece en el próximo poll.
         // Igual con los vencimientos de la plataforma (varios a la vez se apilaban sobre el dashboard en el celular).
-        for (const tipo of ['compra_demorada', 'vencimiento_plataforma'] as const) {
+        for (const tipo of ['compra_demorada', 'vencimiento_plataforma', 'transferencia_informada'] as const) {
           if (prev.some(n => n.tipo === tipo)) {
             nuevos = nuevos.filter(n => n.tipo !== tipo);
           } else {

@@ -13,7 +13,18 @@ Flujo: presupuesto → aprobación → recibo de pago → remito de entrega.
 - **Pagos con Mercado Pago** (proformas aprobadas online): estado, decisiones, contrato y puesta en marcha en
   `docs/mercadopago.md`. Apagado hasta tener credenciales (`MP_ACCESS_TOKEN`, `MP_WEBHOOK_SECRET`) y activarlo en Configuración.
 - **Portal de pago del cliente** (MP + transferencia con comprobante verificada por un operador): diseño y etapas en
-  `docs/pagos-digitales.md` (2026-12-18: etapa 1 hecha, base de datos + config `/api/cobros-online/config` + `lib/portalPago.ts`; faltan portal, cola del operador y puesta en marcha).
+  `docs/pagos-digitales.md` (2026-12-18: etapa 1 hecha, base de datos + config `/api/cobros-online/config` + `lib/portalPago.ts`; etapa 3 = verificación del admin, ver abajo; faltan puesta en marcha y la etapa 2 del portal si no está integrada).
+- **Verificación de transferencias (etapa 3, `routes/pagosOnline.ts` en `/api/pagos-online`, `lib/verificacionPagos.ts`)**: `GET /a-verificar[?historial=1]`
+  (informados + monto esperado recalculado + alerta de hash repetido), `GET /:id/comprobante/:n` (archivo privado, solo con sesión, `Cache-Control: private, no-store`;
+  rutas validadas con `rutaPrivadaAbsoluta`, sin path traversal), `POST /:id/confirmar` y `/rechazar` (**SOLO ADMIN**, regla en `roles.ts`),
+  `POST /operacion/:id/informar` (multipart: pago informado que llegó por WhatsApp, admin y vendedor, origen `whatsapp_operador`) y
+  `POST /operacion/:id/link-de-pago` (plantilla `link_de_pago` con `/p/<token>?pagar=1`; 409 si la revisión no es vigente). **Confirmar** = una transacción con
+  `FOR UPDATE` del pago y de la operación, saldo recalculado de `operacion_cobranza`; si el monto supera el saldo → 409 `excede_saldo` salvo `aceptar_excedente`
+  (recibo igual + tarea interna alta deduplicada, `tareaInternaMP`); `crearRecibo` con forma «Transferencia» (descuento por transferencia conservado
+  con su alternativa para pasar `validarDescuentoDelRecibo`); después cierra compromisos, Actividad y WhatsApp (plantilla `pago_confirmado` + PDF del recibo,
+  best-effort → `enviado|fallo|sin_telefono`). El comprobante NO se copia a `recibos.comprobantes` (se sirve público): queda en `pagos_online.comprobantes`.
+  Notificación `transferencia_informada` (solo admin; `pagos_online.notif_leida`; "marcar leídas" de un no-admin no la toca). UI: Recibos → pestaña «Pagos a verificar»
+  (`?tab=verificar`, `components/pagos/`), `PagosDelPresupuesto` en el detalle del presupuesto. NuevoRecibo oculta el descuento manual a no-admin. Test `pagosOnlineVerificacion.db.test.ts`.
 
 ## Pendientes y estado al 2026-09-23 (leer al empezar una sesión)
 
@@ -317,6 +328,7 @@ proceso). **Hono matchea en orden de registro: rutas específicas siempre antes 
 | `/catalogo` | tipos-abertura, sistemas, colores, materiales, lineas, vidrios, categorias, modelos, servicios, formas-pago, proveedores, proveedor-precios; `GET /productos` (solo activos) |
 | `/notificaciones` | `GET /` (6 fuentes), `PATCH /vista` (una sola: `{tipo,id}`), `PATCH /marcar-leidas` (todas) |
 | `/recibos` | `/tablero` antes de `/:id`; `POST /:id/enviar-whatsapp` (PDF server-side) |
+| `/pagos-online` | verificación de transferencias informadas (ver sección de pagos arriba); `/a-verificar` y `/operacion/*` antes de `/:id/*` |
 | `/remitos` | `/:id/programar-entrega`, `/:id/plantilla-entrega`, `/:id/recordatorio-whatsapp` antes de `/:id` |
 | `/devoluciones` | `GET /preparar?remito_id=\|operacion_id=` (qué se puede devolver, máximos, precios, saldo), `GET /`, `GET /:id`, `POST /` (todo o nada; rol consulta 403) |
 | `/pedidos` | flujo viejo de OC: `/operaciones-disponibles` antes de `/:id`; `POST /` numera `OC-` y crea la SC implícita; `PATCH /:id/estado` sincroniza `estado_logistica` |
@@ -481,8 +493,8 @@ previa en `src/lib/devolucion.ts`, con tests de los mismos casos — si cambia u
   sin él, porque el remito es lo que descuenta stock, guarda quién recibió y agenda el post venta.
 - **El descuento de un recibo se valida en el servidor** (`validarDescuentoDelRecibo` en `lib/recibos.ts`, 2026-12-18): con
   `forma_pago_alternativa_id` la alternativa debe ser de esa operación (409) y el descuento no puede pasar de su % sobre los productos ya
-  bonificados (409 "El descuento no coincide con la forma de pago elegida"); sin alternativa, un descuento manual (por encima de la
-  bonificación del presupuesto) solo lo aplica un admin (403). `crearRecibo` recibe `opts.userRol`; sin rol (webhook MP) no hay descuentos manuales.
+  bonificados (409 "El descuento no coincide con la forma de pago elegida"), **acumulado por operación**: se resta lo ya descontado por forma de pago en recibos emitidos de esa operación (409 "ya se aplicó en otro recibo"; `crearRecibo` bloquea la operación con `FOR UPDATE`; anular libera el cupo); sin alternativa, un descuento manual (por encima de la
+  bonificación del presupuesto) solo lo aplica un admin (403; el admin no tiene tope). `crearRecibo` recibe `opts.userRol`; sin rol (webhook MP) no hay descuentos manuales.
 - **Editar un recibo conserva su descuento** (`PUT /recibos/:id` ignora `monto_descuento`, `descuento_pct` y la bonificación que
   mande el navegador y recalcula `monto_lista`). Para cambiarlos: anular y emitir otro. Subir el importe por encima del saldo responde 409.
 - **Bonificación del presupuesto** (opcional, % o monto fijo, `operaciones.bonificacion_*`): `precio_total` sigue

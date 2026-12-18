@@ -36,6 +36,9 @@ export const SOLO_ADMIN: Regla[] = [
   { metodos: ESCRIBIR,                  path: '/mercadopago/**' },
   { metodos: ESCRIBIR,                  path: '/cobros-online/**' }, // la lectura también es solo admin (se chequea en la ruta)
   { metodos: ESCRIBIR,                  path: '/vencimientos/**' }, // vencimientos de la plataforma (la lectura también se chequea en la ruta)
+  // Confirmar o rechazar una transferencia informada (genera el recibo): solo admin. Informar y mandar el link: admin y vendedor.
+  { metodos: ['POST'],                  path: '/pagos-online/*/confirmar' },
+  { metodos: ['POST'],                  path: '/pagos-online/*/rechazar' },
   { metodos: ['DELETE'],                path: '/productos/*' },
   { metodos: ['DELETE'],                path: '/clientes/*' },
   { metodos: ['DELETE'],                path: '/proveedores/*' },

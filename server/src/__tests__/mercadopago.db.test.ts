@@ -126,7 +126,10 @@ describe.skipIf(!process.env.DATABASE_URL)('pagos online Mercado Pago', () => {
     const res = await app.request(`/pub/presupuesto/${tokA}`);
     expect(res.status).toBe(200);
     const b = await res.json() as { pago_online: Record<string, unknown> };
-    expect(b.pago_online).toMatchObject({ disponible: true, saldo: 100000, sena_monto: 50000, total_monto: 100000, cuotas_max: 3, pagos: [] });
+    expect(b.pago_online).toMatchObject({
+      disponible: true, saldo: 100000, en_verificacion: 0, disponible_monto: 100000, cuotas_max: 3, pagos: [],
+      medios: { mercadopago: { habilitado: true, sena: { monto: 50000 }, total: { monto: 100000 } }, transferencia: null },
+    });
   });
 
   it('POST /pagar usa el monto del servidor (ignora el del cliente) y devuelve la URL de la preferencia', async () => {

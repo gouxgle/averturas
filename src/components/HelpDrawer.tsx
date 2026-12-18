@@ -187,6 +187,20 @@ const HELP_CONTENT: Record<HelpTopic, HelpTopicData> = {
         tip: 'Si se cambia la bonificación al cobrar, el presupuesto queda con la nueva y se anota en Actividad.',
       },
       {
+        id: 'verificar',
+        emoji: '🏦',
+        title: 'Pagos a verificar (transferencias)',
+        intro: 'Cuando un cliente informa una transferencia (desde el link de la proforma, o la registra un operador desde WhatsApp) queda en la pestaña "Pagos a verificar". No cuenta como cobrado hasta que un administrador lo confirma.',
+        steps: [
+          { text: 'Abrí "Ver comprobante" y compará con el homebanking: monto, fecha y N° de operación' },
+          { text: '"Confirmar pago" (solo administradores): ajustá el monto si llegó distinto y confirmá. Se crea el recibo y se avisa al cliente por WhatsApp' },
+          { text: '"Rechazar": elegí el motivo; el cliente recibe el aviso con un link para reintentar' },
+          { text: 'Si el comprobante dice "repetido", ya se usó en otro pago: no lo confirmes sin revisar' },
+        ],
+        warning: 'Si el monto supera el saldo del presupuesto, el sistema pide confirmar el excedente y deja una tarea para devolver la diferencia.',
+        tip: 'Si el comprobante te llegó por WhatsApp: en el presupuesto aprobado, "Registrar pago informado".',
+      },
+      {
         id: 'saldo',
         emoji: '⏳',
         title: 'Cobrar saldo pendiente',

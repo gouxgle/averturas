@@ -181,7 +181,7 @@ const ESTADO_SEGUN_MP: Record<string, string> = {
 type Q = Queryable;
 
 /** Tarea interna de prioridad alta, deduplicada: un reenvío del webhook no crea otra igual (misma descripción y notas, sin completar). */
-async function tareaInternaMP(q: Q, descripcion: string, notas: string): Promise<void> {
+export async function tareaInternaMP(q: Q, descripcion: string, notas: string): Promise<void> {
   await q.query(`
     INSERT INTO tareas (ambito, categoria, prioridad, tipo_accion, vencimiento, descripcion, notas, created_by)
     SELECT 'interna', 'otro', 'alta', 'nota', CURRENT_DATE, $1::text, $2::text, NULL

@@ -13,6 +13,7 @@ import { toastApiError, CAMPO_LABELS } from '@/lib/apiError';
 import { MontoInput } from '@/components/MontoInput';
 import { PDFDialog } from '@/components/PDFDialog';
 import { SectionCard } from '@/components/SectionCard';
+import { useAuth } from '@/hooks/useAuth';
 import { FORMAS_PAGO, FORMA_PAGO_SALDO_FAVOR } from '@/lib/formasPago';
 
 // ── Conceptos predefinidos ────────────────────────────────────
@@ -160,6 +161,7 @@ export function NuevoRecibo() {
   const [clientes,           setClientes]           = useState<Cliente[]>([]);
   const [operaciones,        setOperaciones]        = useState<Operacion[]>([]);
   const [cobradoOp,          setCobradoOp]          = useState(0);
+  const { user } = useAuth();
   const [descuentosOp,       setDescuentosOp]       = useState(0);
   const [operacionSel,       setOperacionSel]       = useState<Operacion | null>(null);
   const [presupuestoDetalle, setPresupuestoDetalle] = useState<PresupuestoDetalle | null>(null);
@@ -320,6 +322,8 @@ export function NuevoRecibo() {
   // ── Breakdown bonificación ────────────────────────────────
   // Descuentos disponibles en cualquier forma de pago (típicamente Contado, excepcionalmente otros)
   const aplicaBonificacion = !isEdit && !!presupuestoDetalle;
+  // El servidor rechaza (403) un descuento manual (sin forma de pago del presupuesto) si no lo aplica un administrador.
+  const descuentoManualBloqueado = user?.rol !== 'admin' && !formaPagoAlternativaId;
 
   // Presupuesto con "Varias formas de pago" → obliga a elegir cuál de las ofrecidas se usó
   // (Al editar no se vuelve a elegir: la forma de pago ya está y se puede corregir en su selector.)
@@ -1237,7 +1241,12 @@ export function NuevoRecibo() {
               }
             </p>
 
-            <div className="flex items-center gap-2 flex-wrap">
+            {descuentoManualBloqueado && (
+              <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2" data-testid="descuento-solo-admin">
+                Solo un administrador puede aplicar descuentos que no sean de una forma de pago del presupuesto.
+              </p>
+            )}
+            <div className={cn('flex items-center gap-2 flex-wrap', descuentoManualBloqueado && 'hidden')}>
               <span className="text-xs text-gray-600 font-semibold">Descuento:</span>
               {alternativasOfrecidas.length === 0 && [5, 7, 10, 15].map(pct => (
                 <button key={pct}

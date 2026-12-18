@@ -5,6 +5,7 @@ import 'dotenv/config';
 import './instrument.js'; // Sentry — primer import después de dotenv (lee SENTRY_DSN)
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
+import { bloquearUploadsPrivados } from './lib/archivosPrivados.js';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
@@ -49,6 +50,7 @@ import changelogRoutes       from './routes/changelog.js';
 import facturacionRoutes     from './routes/facturacion.js';
 import mercadopagoRoutes     from './routes/mercadopago.js';
 import cobrosOnlineRoutes    from './routes/cobrosOnline.js';
+import pagosOnlineRoutes     from './routes/pagosOnline.js';
 import { iniciarTrabajosFiscales } from './lib/fiscal/trabajos.js';
 import actividadRoutes       from './routes/actividad.js';
 import * as Sentry from '@sentry/node';
@@ -172,6 +174,7 @@ apiAuth.route('/actividad',        actividadRoutes);
 apiAuth.route('/facturacion',      facturacionRoutes);
 apiAuth.route('/mercadopago',      mercadopagoRoutes);
 apiAuth.route('/cobros-online',    cobrosOnlineRoutes);
+apiAuth.route('/pagos-online',     pagosOnlineRoutes);
 
 api.route('/', apiAuth);
 app.route('/api', api);
@@ -180,6 +183,8 @@ app.route('/api', api);
 app.all('/api/*', (c) => c.json({ error: 'No encontrado' }, 404));
 
 // ── Servir uploads (imágenes productos, etc.) ─────────────────
+// Archivos privados (comprobantes de pago): NUNCA se sirven públicamente; se leen con sesión desde la API.
+app.use('/uploads/*', bloquearUploadsPrivados);
 app.use('/uploads/*', async (c, next) => {
   await next();
   c.res.headers.set('Cache-Control', 'public, max-age=604800'); // 7 días

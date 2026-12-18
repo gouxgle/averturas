@@ -210,6 +210,24 @@ notificaciones.get('/', async (c) => {
 
     UNION ALL
 
+    -- Transferencias informadas (comprobante enviado por el cliente o cargado por un operador), a verificar. Solo admin.
+    SELECT 'transferencia_informada' AS tipo, po.id, o.numero, NULL::timestamptz, NULL::text,
+      po.monto AS precio_total, COALESCE(po.informado_at, po.created_at) AS evento_at,
+      NULL::text AS recepcion_estado, NULL::text AS recepcion_obs,
+      'Transferencia informada' AS detalle,
+      jsonb_build_object('pago_id', po.id, 'operacion_id', po.operacion_id, 'numero', o.numero, 'monto', po.monto,
+        'origen', po.origen, 'cliente', trim(COALESCE(cl.razon_social, cl.nombre || ' ' || COALESCE(cl.apellido, '')))) AS data,
+      json_build_object(
+        'nombre', cl.nombre, 'apellido', cl.apellido,
+        'razon_social', cl.razon_social, 'tipo_persona', cl.tipo_persona
+      ) AS cliente
+    FROM pagos_online po
+    JOIN operaciones o ON o.id = po.operacion_id
+    JOIN clientes cl ON cl.id = o.cliente_id
+    WHERE $1::boolean AND po.canal = 'transferencia' AND po.estado = 'informado' AND po.notif_leida = false
+
+    UNION ALL
+
     -- Vencimientos de la plataforma (hosting, dominio, sistema…): alarma a 10 días, a 3 y vencido. Solo admin.
     -- Se listan los avisos del vencimiento vigente; al renovar quedan leídos y no se vuelven a generar.
     SELECT 'vencimiento_plataforma' AS tipo, va.id, NULL::text, NULL::timestamptz, NULL::text,
@@ -245,7 +263,9 @@ const MARCAR_UNA: Record<string, string> = {
   reintegro:          `UPDATE reintegros SET notif_leida = true WHERE id = $1`,
   devolucion:         `UPDATE devoluciones SET notif_leida = true WHERE id = $1`,
   postventa_insatisfecho: `UPDATE postventa_seguimientos SET notif_leida = true WHERE id = $1`,
-  pago_online:        `UPDATE pagos_online SET notif_leida = true WHERE id = $1`,
+  pago_online:        `UPDATE pagos_online SET notif_leida = true WHERE id = $1 AND estado <> 'informado'`,
+  // Solo admin (ver el chequeo en el handler).
+  transferencia_informada: `UPDATE pagos_online SET notif_leida = true WHERE id = $1 AND estado = 'informado'`,
   // Solo admin (ver el chequeo en el handler): el flag es global.
   vencimiento_plataforma: `UPDATE vencimiento_avisos SET notif_leida = true WHERE id = $1`,
 };
@@ -257,7 +277,7 @@ notificaciones.patch('/vista', async (c) => {
   const sql  = MARCAR_UNA[tipo];
   if (!sql || !id) return c.json({ error: 'tipo o id inválido' }, 400);
   // Los avisos de vencimientos son solo de administradores: un vendedor no los marca (respuesta OK sin cambios).
-  if (tipo === 'vencimiento_plataforma' && (c.get('user') as { rol?: string } | undefined)?.rol !== 'admin') {
+  if ((tipo === 'vencimiento_plataforma' || tipo === 'transferencia_informada') && (c.get('user') as { rol?: string } | undefined)?.rol !== 'admin') {
     return c.json({ ok: true, sin_cambios: true });
   }
   await db.query(sql, [id]);
@@ -295,13 +315,14 @@ notificaciones.patch('/marcar-leidas', async (c) => {
        AND demora_notif_leida = false`
   );
   await db.query(`UPDATE postventa_seguimientos SET notif_leida = true WHERE estado = 'respondido' AND notif_leida = false`);
-  await db.query(`UPDATE pagos_online SET notif_leida = true WHERE notif_leida = false`);
+  await db.query(`UPDATE pagos_online SET notif_leida = true WHERE notif_leida = false AND estado <> 'informado'`);
   // Solo un admin marca como leídos los avisos de reintegros: un vendedor que toca "marcar leídas"
   // no puede borrarle al administrador un aviso que nunca vio.
   if ((c.get('user') as { rol?: string } | undefined)?.rol === 'admin') {
     await db.query(`UPDATE reintegros SET notif_leida = true WHERE notif_leida = false`);
     await db.query(`UPDATE devoluciones SET notif_leida = true WHERE notif_leida = false`);
     await db.query(`UPDATE vencimiento_avisos SET notif_leida = true WHERE notif_leida = false`);
+    await db.query(`UPDATE pagos_online SET notif_leida = true WHERE notif_leida = false AND estado = 'informado'`);
   }
   return c.json({ ok: true });
 });

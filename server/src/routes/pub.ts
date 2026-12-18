@@ -1,10 +1,16 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { nombreItem } from '../lib/nombreItem.js';
+import { unlink } from 'node:fs/promises';
 import { db } from '../db.js';
+import { rateLimit } from '../middleware/rateLimit.js';
+import { opcionesDePago } from '../lib/portalPago.js';
+import { guardarComprobante, hashContenido, detectarTipo, rutaPrivadaAbsoluta, ArchivoError, COMPROBANTE_MAX_BYTES } from '../lib/archivosPrivados.js';
+import { enviarMensajePago } from '../lib/portalPagoMensajes.js';
+import { registrarActividadSistema } from '../lib/actividad.js';
 import { agendarRecotizacion } from '../lib/tareas.js';
 import {
-  calcularOpciones, vencerEnProcesoHuerfanos, pagoOnlineActivo, crearPreferencia, vencerPreferencia, PREFERENCIA_VIGENCIA_HORAS, procesarPago, validarFirmaWebhook, MPError,
+  vencerEnProcesoHuerfanos, pagoOnlineActivo, crearPreferencia, vencerPreferencia, PREFERENCIA_VIGENCIA_HORAS, procesarPago, validarFirmaWebhook, MPError,
 } from '../lib/mercadopago.js';
 import {
   sendProformaAceptada, sendProformaRechazada,
@@ -105,21 +111,45 @@ async function buscarRevision(token: string): Promise<RevisionRow | null> {
 // ── Pago online (Mercado Pago) ─────────────────────────────────────────────
 const ESTADOS_CON_PAGO = ['aprobado', 'en_produccion', 'listo', 'instalado', 'entregado'];
 
-/** null = la función no aplica (apagada, sin credenciales o proforma sin aprobar). */
+/** Datos bancarios + flag de la transferencia (solo se devuelven si está habilitada y tiene cuenta cargada). */
+async function configTransferencia() {
+  const { rows: [e] } = await db.query(`
+    SELECT pago_transf_habilitado, banco, titular_cuenta, cuit_cuenta, cbu, alias_cbu
+    FROM empresa ORDER BY updated_at DESC LIMIT 1`);
+  const habilitada = !!e?.pago_transf_habilitado && !!e?.titular_cuenta && !!(e?.cbu || e?.alias_cbu);
+  return { habilitada, e };
+}
+
+/**
+ * Portal de pago del cliente (`pago_online` del GET público). null = no aplica (proforma sin aprobar o ningún medio habilitado).
+ * Los montos salen de `opcionesDePago` (servidor). Sin datos personales del cliente; datos bancarios solo con transferencia habilitada.
+ */
 async function pagoOnlineDe(rev: RevisionRow) {
   if (!ESTADOS_CON_PAGO.includes(rev.estado_actual)) return null;
-  if (!(await pagoOnlineActivo())) return null;
-  await vencerEnProcesoHuerfanos(rev.operacion_id);
+  const [mpActivo, tf] = await Promise.all([pagoOnlineActivo(), configTransferencia()]);
+  if (!mpActivo && !tf.habilitada) return null;
+  if (mpActivo) await vencerEnProcesoHuerfanos(rev.operacion_id);
   const [op, { rows: pagos }] = await Promise.all([
-    calcularOpciones(rev.operacion_id),
+    opcionesDePago(db, rev.operacion_id),
     db.query(`
-      SELECT id, tipo, monto, estado, created_at, aprobado_at FROM pagos_online
-      WHERE operacion_id = $1 ORDER BY created_at ASC`, [rev.operacion_id]),
+      SELECT id, canal, tipo, monto, estado, created_at, aprobado_at FROM pagos_online
+      WHERE operacion_id = $1 AND estado IN ('aprobado','informado','en_proceso') ORDER BY created_at ASC`, [rev.operacion_id]),
   ]);
-  const disponible = op.saldo > 0.01;
+  const mercadopago = mpActivo ? { habilitado: true, sena: op.mercadopago.sena, total: op.mercadopago.total } : null;
+  const transferencia = tf.habilitada ? {
+    habilitado: true, sena: op.transferencia.sena, total: op.transferencia.total,
+    banco: tf.e.banco ?? null, titular: tf.e.titular_cuenta, cuit: tf.e.cuit_cuenta ?? null,
+    cbu: tf.e.cbu ?? null, alias: tf.e.alias_cbu ?? null,
+  } : null;
+  const hayMonto = (m: { sena: unknown; total: unknown } | null) => !!m && (!!m.sena || !!m.total);
+  const disponible = hayMonto(mercadopago) || hayMonto(transferencia);
   return {
-    disponible, ...(disponible ? {} : { motivo: 'No hay saldo pendiente de pago' }),
-    ...op, pagos,
+    disponible,
+    ...(disponible ? {} : { motivo: op.saldo > 0.01 ? 'Ya hay un pago en camino por el saldo pendiente' : 'No hay saldo pendiente de pago' }),
+    saldo: op.saldo, cobrado: op.cobrado, en_verificacion: op.en_verificacion, disponible_monto: op.disponible,
+    sena_pct: op.sena_pct, cuotas_max: op.cuotas_max,
+    medios: { mercadopago, transferencia },
+    pagos,
   };
 }
 
@@ -275,9 +305,11 @@ pub.post('/presupuesto/:token/pagar', async (c) => {
   try {
     await client.query('BEGIN');
     await client.query(`SELECT id FROM operaciones WHERE id = $1 FOR UPDATE`, [rev.operacion_id]);
-    const op = await calcularOpciones(rev.operacion_id, client);
+    const op = await opcionesDePago(client, rev.operacion_id);
     if (op.saldo <= 0.01) { await client.query('ROLLBACK'); return c.json({ error: 'No hay saldo pendiente de pago' }, 409); }
-    const monto = tipo === 'sena' ? op.sena_monto : op.total_monto;
+    if (op.disponible <= 0.01) { await client.query('ROLLBACK'); return c.json({ error: 'Ya hay un pago en camino por el saldo pendiente' }, 409); }
+    // Monto del servidor: lo disponible (saldo − transferencias en verificación − MP en proceso).
+    const monto = tipo === 'sena' ? op.mercadopago.sena?.monto : op.mercadopago.total?.monto;
     if (monto == null || monto <= 0) { await client.query('ROLLBACK'); return c.json({ error: 'La seña ya está cubierta: podés pagar el saldo' }, 409); }
     // Se reutiliza mientras la preferencia siga vigente y el monto sea el mismo.
     const { rows: [previo] } = await client.query(`
@@ -312,6 +344,88 @@ pub.post('/presupuesto/:token/pagar', async (c) => {
     }
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+});
+
+// POST /pub/presupuesto/:token/transferencia — el cliente avisa que transfirió y sube el comprobante (foto o PDF).
+// El MONTO lo fija el servidor (opcionesDePago); lo que mande el navegador se ignora. Queda `informado` hasta que un
+// administrador lo verifique (etapa 3): informado NO cuenta como cobrado. Límite propio: 10 envíos por hora por IP.
+pub.use('/presupuesto/:token/transferencia', rateLimit(10, 60 * 60_000, 'pub-transferencia'));
+pub.post('/presupuesto/:token/transferencia', async (c) => {
+  const { token } = c.req.param();
+  const rev = await buscarRevision(token);
+  if (!rev) return c.json({ error: 'Link inválido o expirado' }, 404);
+  if (!ESTADOS_CON_PAGO.includes(rev.estado_actual)) return c.json({ error: 'Esta propuesta todavía no está aprobada' }, 409);
+  if (!(await configTransferencia()).habilitada) return c.json({ error: 'El pago por transferencia no está disponible' }, 503);
+
+  const form = await c.req.parseBody().catch(() => null);
+  const tipo = form?.tipo;
+  if (tipo !== 'sena' && tipo !== 'total') return c.json({ error: 'Elegí si querés señar o pagar el total' }, 400);
+  const nro = typeof form?.nro_operacion === 'string' ? form.nro_operacion.trim() : '';
+  if (nro.length > 60) return c.json({ error: 'El número de operación es demasiado largo' }, 400);
+  const archivo = form?.comprobante;
+  if (!(archivo instanceof File) || !archivo.size) return c.json({ error: 'Adjuntá el comprobante de la transferencia' }, 400);
+  if (archivo.size > COMPROBANTE_MAX_BYTES) return c.json({ error: 'El archivo supera los 10 MB' }, 413);
+  const buffer = Buffer.from(await archivo.arrayBuffer());
+  if (!detectarTipo(buffer)) return c.json({ error: 'Formato no soportado, mandá foto JPG o PDF' }, 422);
+  const hash = hashContenido(buffer);
+
+  const client = await db.connect();
+  let rutaGuardada: string | null = null;
+  try {
+    await client.query('BEGIN');
+    await client.query(`SELECT id FROM operaciones WHERE id = $1 FOR UPDATE`, [rev.operacion_id]);
+    const op = await opcionesDePago(client, rev.operacion_id);
+    if (op.saldo <= 0.01) { await client.query('ROLLBACK'); return c.json({ error: 'No hay saldo pendiente de pago' }, 409); }
+    const { rows: [yaInformado] } = await client.query(
+      `SELECT id FROM pagos_online WHERE operacion_id = $1 AND estado = 'informado'`, [rev.operacion_id]);
+    if (yaInformado) { await client.query('ROLLBACK'); return c.json({ error: 'Ya hay un comprobante en verificación' }, 409); }
+    const opcion = tipo === 'sena'
+      ? (op.transferencia.sena ? { monto: op.transferencia.sena.monto, monto_lista: op.transferencia.sena.monto, descuento_pct: 0 } : null)
+      : op.transferencia.total;
+    if (!opcion || opcion.monto <= 0) {
+      await client.query('ROLLBACK');
+      return c.json({ error: tipo === 'sena' ? 'La seña ya está cubierta: podés pagar el saldo' : 'No hay saldo disponible para pagar' }, 409);
+    }
+    const { rows: [repetido] } = await client.query(`SELECT id FROM pagos_online WHERE comprobante_hash = $1 LIMIT 1`, [hash]);
+    if (repetido) { await client.query('ROLLBACK'); return c.json({ error: 'Este comprobante ya fue enviado antes' }, 409); }
+
+    const guardado = await guardarComprobante(buffer, archivo.name);
+    rutaGuardada = guardado.ruta;
+    const altId = tipo === 'total' && op.transferencia.descuento_origen === 'alternativa' ? op.transferencia.forma_pago_alternativa_id : null;
+    const { rows: [pago] } = await client.query(`
+      INSERT INTO pagos_online
+        (operacion_id, revision_id, canal, tipo, monto, monto_lista, descuento_pct, forma_pago_alternativa_id, estado,
+         comprobantes, comprobante_hash, nro_operacion, origen, informado_at, notif_leida)
+      VALUES ($1,$2,'transferencia',$3,$4,$5,$6,$7,'informado',$8::jsonb,$9,$10,'portal',now(),false)
+      RETURNING id, monto`,
+      [rev.operacion_id, rev.revision_id, tipo, opcion.monto, opcion.monto_lista, opcion.descuento_pct, altId,
+        JSON.stringify([guardado.ruta]), hash, nro || null]);
+    // Pagar por transferencia deja sin efecto los links de Mercado Pago que quedaran sin usar.
+    const { rows: prefs } = await client.query(`
+      UPDATE pagos_online SET estado = 'cancelado', updated_at = now()
+      WHERE operacion_id = $1 AND canal = 'mercadopago' AND estado = 'pendiente' RETURNING mp_preference_id`, [rev.operacion_id]);
+    await client.query('COMMIT');
+    rutaGuardada = null; // ya quedó referenciado en la base
+
+    for (const p of prefs) if (p.mp_preference_id) vencerPreferencia(p.mp_preference_id).catch(() => {});
+    registrarActividadSistema({ id: null, nombre: 'Cliente (portal de pago)' }, {
+      entidad: 'presupuesto', entidad_id: rev.operacion_id, entidad_numero: rev.numero.replace(/^OP-/, 'PRO-'),
+      accion: 'pago_informado',
+      detalle: `El cliente informó una transferencia de $ ${Number(pago.monto).toLocaleString('es-AR')} (${tipo === 'sena' ? 'seña' : 'total'}); falta verificarla`,
+      meta: { pago_online_id: pago.id, tipo, monto: Number(pago.monto), nro_operacion: nro || null },
+    });
+    enviarMensajePago(rev.operacion_id, 'pago_informado_recibido', { monto: Number(pago.monto) }).catch(() => {});
+    return c.json({ id: pago.id, estado: 'informado', monto: Number(pago.monto) });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (rutaGuardada) { const abs = rutaPrivadaAbsoluta(rutaGuardada); if (abs) unlink(abs).catch(() => {}); }
+    if (err instanceof ArchivoError) return c.json({ error: err.message }, err.status);
+    // Carrera: otro informe entró entre medio (índice único parcial)
+    if ((err as { code?: string }).code === '23505') return c.json({ error: 'Ya hay un comprobante en verificación' }, 409);
     throw err;
   } finally {
     client.release();

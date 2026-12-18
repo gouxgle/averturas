@@ -1,6 +1,6 @@
 import {
   Workflow, LayoutDashboard, FilePlus2, Tags, Send, Globe, MessageSquareReply,
-  Receipt, History, Clock, AlertTriangle, Gift, CreditCard, RotateCcw,
+  Receipt, History, Clock, AlertTriangle, Gift, CreditCard, RotateCcw, Landmark,
 } from 'lucide-react';
 import type { SeccionManual } from './tipos';
 
@@ -383,10 +383,34 @@ export const MANUAL_PRESUPUESTOS: SeccionManual[] = [
         'El cliente puede pagar con tarjeta (hasta la cantidad de cuotas sin interés configurada), débito, dinero en cuenta o transferencia. El pago lo procesa Mercado Pago.',
         'Cuando el pago se acredita, el sistema **crea el recibo solo** y, si está tildado, se lo manda al cliente por WhatsApp. No hay que cargar nada a mano.',
         'Al local le llega un **aviso** (campanita y cartel) con el monto y el recibo; "Ver" abre el presupuesto.',
-        'En el detalle del presupuesto, la sección **Pagos online (Mercado Pago)** muestra cada pago: tipo, monto, estado, medio y cuotas, comisión y el recibo vinculado.',
+        'En el detalle del presupuesto, la sección **Pagos online** muestra cada pago: tipo, monto, estado, medio y cuotas, comisión y el recibo vinculado.',
       ] },
       { t: 'aviso', tono: 'regla', texto: 'Si Mercado Pago **reembolsa** un pago o el cliente hace un **contracargo**, el sistema avisa y crea una tarea, pero **no anula el recibo solo**. Hay que revisar el caso y, si corresponde, anular el recibo a mano.' },
       { t: 'aviso', tono: 'info', texto: 'Se activa en **Configuración → Mercado Pago** (solo administradores): ahí se enciende la opción, se elige el % de seña, las cuotas máximas y si el recibo sale por WhatsApp. Las credenciales de Mercado Pago las carga el técnico en el servidor; si faltan, el panel lo avisa y la opción no se puede encender.' },
+    ],
+  },
+  {
+    id: 'transferencia',
+    titulo: 'Pago por transferencia: link de pago y verificación',
+    corto: 'Transferencia',
+    icono: Landmark,
+    bloques: [
+      { t: 'p', texto: 'El cliente también puede pagar **por transferencia**: ve los datos bancarios en el link, transfiere y **sube el comprobante**. Ese pago queda **a verificar**: **no cuenta como cobrado** hasta que un administrador confirme en el homebanking que la plata llegó.' },
+      { t: 'flujo', nodos: ['Cliente transfiere', 'Sube el comprobante', 'Aparece en Recibos → Pagos a verificar', 'El admin confirma', 'Recibo + aviso al cliente'] },
+      { t: 'subtitulo', texto: 'Mandarle el link de pago' },
+      { t: 'p', texto: 'En el detalle de un presupuesto **aprobado** con saldo, el botón **Enviar link de pago** le manda al cliente por WhatsApp el link de la proforma abierto directo en "Pagá tu pedido". Si la proforma se editó después del último envío, el sistema pide **reenviarla** primero para generar un link actualizado.' },
+      { t: 'subtitulo', texto: 'Si el comprobante te llegó por WhatsApp' },
+      { t: 'p', texto: 'El sistema no lee los mensajes que entran. Usá **Registrar pago informado**: subí la foto o PDF, elegí **Seña**, **Total** u **Otro monto** y, si lo tenés, el N° de operación. El monto de seña y total lo calcula el sistema (con el descuento por transferencia si corresponde). Queda en la misma cola de verificación, marcado como **WhatsApp**. Solo puede haber **una transferencia informada por presupuesto** a la vez, y un mismo comprobante no se puede usar dos veces.' },
+      { t: 'subtitulo', texto: 'Verificar, confirmar o rechazar (solo administradores)' },
+      { t: 'lista', items: [
+        'Entrá a **Recibos → Pagos a verificar** (también desde el aviso "Transferencia informada"). Cada pago muestra cliente, proforma, **monto informado vs. esperado** (se resalta si no coinciden), descuento, N° de operación, origen y un aviso rojo si el **comprobante ya se usó**.',
+        '**Ver comprobante** abre la foto (con zoom) o el PDF. El archivo es privado: solo se ve con sesión iniciada.',
+        '**Confirmar pago**: ajustá el monto si llegó distinto, la fecha y el N° de operación. Se crea el **recibo de Transferencia**, se cierran los compromisos de pago y se le manda al cliente "Pago confirmado" con el recibo en PDF.',
+        '**Rechazar**: elegí el motivo (no llegó, monto distinto, ilegible u otro). Se le avisa al cliente con el motivo y un link para volver a intentarlo.',
+        'La solapa **Historial** muestra lo confirmado y rechazado, y quién lo hizo.',
+      ] },
+      { t: 'aviso', tono: 'regla', texto: 'Confirmar y rechazar es **solo de administradores**. Un vendedor ve la cola y puede registrar un pago informado, pero no confirmarlo.' },
+      { t: 'aviso', tono: 'ojo', texto: 'Si el monto confirmado **supera el saldo** del presupuesto, el sistema avisa y pide confirmar. Si se acepta, el recibo sale por el total y queda una **tarea de prioridad alta** para devolver la diferencia o dejarla a favor del cliente.' },
     ],
   },
   {

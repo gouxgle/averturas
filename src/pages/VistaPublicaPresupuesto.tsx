@@ -11,7 +11,7 @@ import {
 import { ComparadorRevisiones } from '@/components/ComparadorRevisiones';
 import type { DiffSnapshot } from '@/lib/diffProforma';
 import { fechaDiaAR } from '@/lib/utils';
-import { PagoOnline } from '@/components/PagoOnline';
+import { PortalPago } from '@/components/PortalPago';
 import { useRetornoMercadoPago, type PagoOnlineInfo } from '@/lib/pagoOnline';
 
 const NAVY  = '#031d49';
@@ -213,13 +213,18 @@ export function VistaPublicaPresupuesto() {
   // Vuelta de Mercado Pago: confirma, espera la acreditación y refresca el link.
   const avisoPago = useRetornoMercadoPago(token, d => setPres(p => (p ? { ...p, pago_online: d.pago_online ?? null } : p)));
 
+  const refrescarPago = (d: { pago_online?: PagoOnlineInfo | null }) =>
+    setPres(p => (p ? { ...p, pago_online: d.pago_online ?? null } : p));
+
   useEffect(() => {
     if (!token) { setEstado('not_found'); return; }
     fetch(`/api/pub/presupuesto/${token}`)
       .then(r => r.ok ? r.json() : r.json().then(e => Promise.reject(e.error ?? 'Error')))
       .then(d => {
         setPres(d);
-        if (d.aprobado_online_at || d.estado === 'aprobado') setEstado('ya_aprobado');
+        // Link de pago (?pagar=1): proforma ya aprobada con el portal disponible → directo a "Pagá tu pedido".
+        const quierePagar = new URLSearchParams(window.location.search).get('pagar') === '1' && !!d.pago_online;
+        if (d.aprobado_online_at || d.estado === 'aprobado' || quierePagar) setEstado('ya_aprobado');
         else if (d.estado === 'rechazado') setEstado('ya_rechazado');
         else if (d.estado === 'cancelado') setEstado('no_vigente');
         else setEstado('data');
@@ -402,7 +407,8 @@ export function VistaPublicaPresupuesto() {
           )}
         </div>
       </div>
-      {token && <PagoOnline token={token} pago={pres?.pago_online} aviso={avisoPago} />}
+      {token && <PortalPago token={token} numero={(pres?.numero ?? '').replace(/^OP-/, 'PRO-')} pago={pres?.pago_online} aviso={avisoPago}
+          telefonoEmpresa={pres?.empresa?.telefono ?? null} onDatos={refrescarPago} />}
       </div>
     </div>
   );
@@ -410,7 +416,8 @@ export function VistaPublicaPresupuesto() {
   if (estado === 'ya_aprobado') return (
     <div className="min-h-screen flex items-center justify-center bg-gray-100 p-4 sm:p-6">
       <div className="max-w-sm w-full space-y-3">
-        {token && <PagoOnline token={token} pago={pres?.pago_online} aviso={avisoPago} />}
+        {token && <PortalPago token={token} numero={(pres?.numero ?? '').replace(/^OP-/, 'PRO-')} pago={pres?.pago_online} aviso={avisoPago}
+          telefonoEmpresa={pres?.empresa?.telefono ?? null} onDatos={refrescarPago} />}
         <div className="bg-white rounded-2xl shadow-lg p-8 text-center">
           <CheckCircle2 size={36} className="mx-auto mb-4 text-emerald-500" />
           <h2 className="text-lg font-bold text-gray-800 mb-2">Proforma ya confirmada</h2>

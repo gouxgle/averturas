@@ -109,9 +109,11 @@ export interface CrearReciboResultado {
  *  - Con `forma_pago_alternativa_id`: la alternativa tiene que ser de ESTA operación (409) y el descuento por forma de
  *    pago (monto_descuento − la bonificación del presupuesto que toma el recibo) no puede pasar de lo que da su %
  *    sobre los productos ya bonificados (precio de lista, sin instalación ni envío). Si el recibo no toma bonificación,
+ *    El descuento por forma de pago es ACUMULADO por operación: se resta lo ya descontado en recibos emitidos (409).
+ *    Si el recibo no toma bonificación,
  *    también se compara `descuento_pct` con el % de la alternativa (+0,01 de tolerancia). 409 si no coincide.
  *  - Sin alternativa: un descuento manual (por encima de la bonificación del presupuesto) solo lo puede aplicar un
- *    administrador (403). Un proceso del sistema (userRol null) tampoco puede: no tiene descuentos manuales.
+ *    administrador (403); el admin no tiene tope. Un proceso del sistema (userRol null) tampoco puede: no tiene descuentos manuales.
  * Se corre después de `tomarBonificacionEnRecibo` (la operación ya tiene la bonificación definitiva).
  */
 async function validarDescuentoDelRecibo(
@@ -137,6 +139,22 @@ async function validarDescuentoDelRecibo(
       excede = deFormaPago > Math.round(neto * pct) / 100 + 0.02;
     }
     if (excede) throw new ReciboError('El descuento no coincide con la forma de pago elegida', 409);
+    // Acumulado por operación: lo ya descontado por forma de pago en recibos emitidos consume el cupo
+    // (la operación está bloqueada por crearRecibo, así dos recibos simultáneos no gastan el mismo cupo).
+    if (deFormaPago > 0.009) {
+      const { rows: items } = await client.query(
+        `SELECT precio_unitario, cantidad FROM operacion_items WHERE operacion_id = $1`, [b.operacion_id]);
+      const { rows: [op] } = await client.query(`SELECT bonificacion_monto FROM operaciones WHERE id = $1`, [b.operacion_id]);
+      const neto = Math.max(baseBonificable(items) - Number(op?.bonificacion_monto ?? 0), 0);
+      const { rows: [ya] } = await client.query(
+        `SELECT COALESCE(SUM(monto_descuento - COALESCE(bonificacion_presupuesto_monto, 0)), 0) AS usado
+           FROM recibos WHERE operacion_id = $1 AND estado = 'emitido'`, [b.operacion_id]);
+      const cupo = Math.round(neto * pct) / 100 - Number(ya?.usado ?? 0);
+      if (deFormaPago > cupo + 0.01) {
+        throw new ReciboError(
+          `El descuento por forma de pago ya se aplicó en otro recibo de este presupuesto (queda $${Math.max(cupo, 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} disponible)`, 409);
+      }
+    }
     return;
   }
 
@@ -164,6 +182,10 @@ export async function crearRecibo(
   const pagos = norm.pagos;
   const comprobantes = resolverComprobantes(b);
   const usaSaldoFavor = montoEnSaldoFavor(b.forma_pago, pagos, b.monto_total);
+
+  // Serializa los recibos de una misma operación: el cupo de descuento por forma de pago se calcula
+  // contra los recibos ya emitidos y dos simultáneos no pueden gastarlo dos veces.
+  if (b.operacion_id) await client.query(`SELECT id FROM operaciones WHERE id = $1 FOR UPDATE`, [b.operacion_id]);
 
   // Pagar con saldo a favor: se bloquea al cliente y se valida que alcance ANTES de emitir (dos
   // recibos simultáneos no pueden gastar el mismo crédito).

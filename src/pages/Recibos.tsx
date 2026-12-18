@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { HelpButton } from '@/components/HelpButton';
 import { SectionHero } from '@/components/SectionHero';
 import { CompactStatsBar } from '@/components/CompactStatsBar';
@@ -14,6 +14,8 @@ import { formatCurrency, cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { toastApiError } from '@/lib/apiError';
 import { FacturasVinculadas } from '@/components/facturacion/FacturasVinculadas';
+import { PagosAVerificar } from '@/components/pagos/PagosAVerificar';
+import { useAuth } from '@/hooks/useAuth';
 
 // ── Tipos ────────────────────────────────────────────────────────
 
@@ -611,6 +613,10 @@ type FiltroEstado = 'todos' | 'cobrado' | 'parcial' | 'anulado';
 
 export function Recibos() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const vista: 'recibos' | 'verificar' = searchParams.get('tab') === 'verificar' ? 'verificar' : 'recibos';
+  const [porVerificar, setPorVerificar] = useState(0);
   const [data, setData]         = useState<TableroData | null>(null);
   const [loading, setLoading]   = useState(true);
   const [busqueda, setBusqueda] = useState('');
@@ -637,6 +643,12 @@ export function Recibos() {
   }, []);
 
   useEffect(() => { cargar(); }, [cargar]);
+
+  // Contador de la pestaña "Pagos a verificar"
+  const contarPorVerificar = useCallback(() => {
+    api.get<unknown[]>('/pagos-online/a-verificar', { silent: true }).then(l => setPorVerificar(l.length)).catch(() => {});
+  }, []);
+  useEffect(() => { contarPorVerificar(); }, [contarPorVerificar]);
 
   // Solo recibos, ordenados por fecha desc
   const filas: ReciboRow[] = useMemo(() => {
@@ -716,8 +728,25 @@ export function Recibos() {
         { value: `${stats.dias_promedio}d`,            label: 'días prom. cobro',  color: '#c084fc' },
       ]} />
 
+      {/* Vista: recibos | pagos a verificar */}
+      <div className="flex gap-2" role="tablist">
+        {([['recibos', 'Recibos', 0], ['verificar', 'Pagos a verificar', porVerificar]] as const).map(([k, label, n]) => (
+          <button key={k} role="tab" aria-selected={vista === k} data-testid={`tab-${k}`}
+            onClick={() => setSearchParams(k === 'verificar' ? { tab: 'verificar' } : {}, { replace: true })}
+            className={cn('h-11 sm:h-10 px-4 rounded-xl text-sm font-semibold flex items-center gap-2 border',
+              vista === k ? 'bg-gray-900 text-white border-gray-900' : 'bg-white/80 text-gray-700 border-gray-300 hover:bg-white')}>
+            {label}
+            {k === 'verificar' && n > 0 && <span className={cn('text-[11px] px-1.5 py-0.5 rounded-full font-bold', vista === k ? 'bg-white/25' : 'bg-sky-100 text-sky-700')}>{n}</span>}
+          </button>
+        ))}
+      </div>
+
+      {vista === 'verificar' && (
+        <PagosAVerificar esAdmin={user?.rol === 'admin'} onCambio={() => { contarPorVerificar(); cargar(); }} />
+      )}
+
       {/* Layout principal */}
-      <div className="flex flex-col xl:flex-row gap-4 xl:items-start">
+      <div className={cn('flex flex-col xl:flex-row gap-4 xl:items-start', vista === 'verificar' && 'hidden')}>
 
         {/* Columna central */}
         <div className="flex-1 min-w-0 space-y-3">

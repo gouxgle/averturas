@@ -1,13 +1,25 @@
 import { useEffect, useRef, useState } from 'react';
 
+export interface MontoTotalPago { monto_lista: number; descuento_pct: number; monto: number }
+export interface MedioMP { habilitado: boolean; sena: { monto: number } | null; total: MontoTotalPago | null }
+export interface MedioTransferencia extends MedioMP {
+  banco: string | null; titular: string; cuit: string | null; cbu: string | null; alias: string | null;
+}
+
+/** `pago_online` del GET público de la proforma (portal de pago). Los montos los calcula el servidor. */
 export interface PagoOnlineInfo {
   disponible: boolean; motivo?: string;
   saldo: number; cobrado: number;
-  sena_pct: number; sena_monto: number | null; total_monto: number; cuotas_max: number;
+  /** Transferencias informadas, todavía no verificadas. */
+  en_verificacion: number;
+  /** Saldo − en verificación − MP en proceso: sobre esto se calculan los montos. */
+  disponible_monto: number;
+  sena_pct: number; cuotas_max: number;
+  medios: { mercadopago: MedioMP | null; transferencia: MedioTransferencia | null };
   pagos: {
-    id: string; tipo: 'sena' | 'total';
+    id: string; canal: 'mercadopago' | 'transferencia'; tipo: 'sena' | 'total';
     monto: number;
-    estado: 'pendiente' | 'aprobado' | 'en_proceso' | 'rechazado' | 'cancelado' | 'reembolsado' | 'contracargo';
+    estado: 'aprobado' | 'informado' | 'en_proceso';
     created_at: string; aprobado_at: string | null;
   }[];
 }

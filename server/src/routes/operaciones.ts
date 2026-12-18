@@ -1317,7 +1317,7 @@ operaciones.get('/:id', async (c) => {
     `, [id]),
     // Cobros online por Mercado Pago (la comisión y el neto son lo que queda en la cuenta de MP)
     db.query(`
-      SELECT p.id, p.tipo, p.monto, p.estado, p.mp_payment_id, p.medio, p.canal, p.cuotas, p.comision, p.monto_neto,
+      SELECT p.id, p.tipo, p.monto, p.estado, p.mp_payment_id, p.medio, p.canal, p.origen, p.nro_operacion, p.motivo_rechazo, p.informado_at, p.cuotas, p.comision, p.monto_neto,
              p.recibo_id, r.numero AS recibo_numero, p.created_at, p.aprobado_at
       FROM pagos_online p LEFT JOIN recibos r ON r.id = p.recibo_id
       WHERE p.operacion_id = $1 ORDER BY p.created_at
