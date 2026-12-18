@@ -26,11 +26,12 @@ describe.skipIf(!process.env.DATABASE_URL)('portal de pago: público', () => {
        cuit_cuenta = '30-71234567-8', cbu = '0170099220000067797370', alias_cbu = 'aberturas.test', mp_habilitado = true, mp_sena_pct = 50, mp_cuotas_max = 3
      WHERE id = $1`, [idEmpresa, habilitado]);
   const imagen = (color: string) => sharp({ create: { width: 40, height: 40, channels: 3, background: color } }).jpeg().toBuffer();
+  let ipN = 0; // IP distinta por llamada: el límite de 10/hora por IP no es lo que se prueba acá
   const informar = (tok: string, campos: Record<string, string>, archivo?: { data: Buffer; name: string; type: string }) => {
     const fd = new FormData();
     for (const [k, v] of Object.entries(campos)) fd.append(k, v);
     if (archivo) fd.append('comprobante', new File([new Uint8Array(archivo.data)], archivo.name, { type: archivo.type }));
-    return app.request(`/pub/presupuesto/${tok}/transferencia`, { method: 'POST', body: fd });
+    return app.request(`/pub/presupuesto/${tok}/transferencia`, { method: 'POST', body: fd, headers: { 'x-real-ip': `10.9.${Math.floor(++ipN / 250)}.${ipN % 250}` } });
   };
   const pagos = async (op: string) => (await db.query(`SELECT * FROM pagos_online WHERE operacion_id = $1 ORDER BY created_at`, [op])).rows;
 
@@ -208,5 +209,30 @@ describe.skipIf(!process.env.DATABASE_URL)('portal de pago: público', () => {
     expect(r.buffer.length).toBeGreaterThan(10);
     await expect(leerComprobante('privado/../../.env')).rejects.toThrow();
     await expect(leerComprobante('productos/x.webp')).rejects.toThrow();
+  });
+
+  it('comprobante repetido: uno rechazado se puede volver a informar; informado o aprobado sigue siendo 409', async () => {
+    const mismo = () => ({ data: undefined as unknown as Buffer, name: 'r.jpg', type: 'image/jpeg' });
+    const img = await imagen('#336699');
+    const arch = { ...mismo(), data: img };
+    expect((await informar(tokC, { tipo: 'sena' }, arch)).status).toBe(200);
+    await db.query(`UPDATE pagos_online SET estado = 'rechazado' WHERE operacion_id = $1 AND canal = 'transferencia'`, [opC]);
+    // el mismo archivo tras el rechazo: vale
+    expect((await informar(tokC, { tipo: 'sena' }, arch)).status).toBe(200);
+    // con el nuevo informado, el mismo archivo otra vez → 409
+    expect((await informar(tokC, { tipo: 'sena' }, arch)).status).toBe(409);
+    // aprobado: el mismo archivo sigue bloqueado por comprobante repetido
+    await db.query(`UPDATE pagos_online SET estado = 'aprobado' WHERE operacion_id = $1 AND estado = 'informado'`, [opC]);
+    const r = await informar(tokC, { tipo: 'sena' }, arch);
+    expect(r.status).toBe(409);
+    expect((await r.json() as { error: string }).error).toBe('Este comprobante ya fue enviado antes');
+  });
+
+  it('un envío de ~11 MB se corta con 413 y no crea pago', async () => {
+    const antes = (await pagos(opB)).length;
+    const grande = Buffer.alloc(11 * 1024 * 1024, 1);
+    const res = await informar(tokB, { tipo: 'sena' }, { data: grande, name: 'grande.pdf', type: 'application/pdf' });
+    expect(res.status).toBe(413);
+    expect((await pagos(opB)).length).toBe(antes);
   });
 });

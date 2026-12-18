@@ -126,19 +126,6 @@ pagosOnline.post('/:id/confirmar', async (c) => {
 
     const montoInformado = Number(pago.monto);
     const monto = redondear2(b.monto ?? montoInformado);
-    if (monto > saldo + 0.01 && !b.aceptar_excedente) {
-      await client.query('ROLLBACK');
-      return c.json({
-        error: `El monto supera el saldo del presupuesto ($ ${Math.max(saldo, 0).toLocaleString('es-AR')})`,
-        codigo: 'excede_saldo', saldo: Math.max(saldo, 0),
-      }, 409);
-    }
-    const excedente = monto > saldo + 0.01 ? redondear2(monto - Math.max(saldo, 0)) : 0;
-    if (excedente > 0) {
-      await tareaInternaMP(client,
-        `MUY IMPORTANTE · Pago por transferencia de ${op.numero} excede el saldo por $${excedente.toLocaleString('es-AR')}: devolver o dejar a favor`,
-        `Transferencia verificada por $${monto.toLocaleString('es-AR')} (pago ${pago.id}) y el saldo era $${Math.max(saldo, 0).toLocaleString('es-AR')}. El recibo se creó por el total.`);
-    }
 
     // Descuento por transferencia: se conserva la proporción de lo informado (si se editó el monto, se escala).
     const pctPago = Number(pago.descuento_pct ?? 0);
@@ -148,6 +135,21 @@ pagosOnline.post('/:id/confirmar', async (c) => {
       montoLista = redondear2(monto * listaPago / montoInformado);
       montoDescuento = redondear2(montoLista - monto);
       descuentoPct = pctPago;
+    }
+
+    // El saldo baja por lo cobrado + el descuento: se compara el valor de LISTA que cancela este pago, no lo transferido.
+    if (montoLista > saldo + 0.01 && !b.aceptar_excedente) {
+      await client.query('ROLLBACK');
+      return c.json({
+        error: `El pago cancela $ ${montoLista.toLocaleString('es-AR')} y el saldo del presupuesto es $ ${Math.max(saldo, 0).toLocaleString('es-AR')}`,
+        codigo: 'excede_saldo', saldo: Math.max(saldo, 0),
+      }, 409);
+    }
+    const excedente = montoLista > saldo + 0.01 ? redondear2(montoLista - Math.max(saldo, 0)) : 0;
+    if (excedente > 0) {
+      await tareaInternaMP(client,
+        `MUY IMPORTANTE · Pago por transferencia de ${op.numero} excede el saldo por $${excedente.toLocaleString('es-AR')}: devolver o dejar a favor`,
+        `Transferencia verificada por $${monto.toLocaleString('es-AR')} (cancela $${montoLista.toLocaleString('es-AR')} de lista; pago ${pago.id}) y el saldo era $${Math.max(saldo, 0).toLocaleString('es-AR')}. El recibo se creó por el total.`);
     }
     const referencia = (b.nro_operacion ?? pago.nro_operacion ?? '').trim() || null;
     const tipoTxt = pago.tipo === 'sena' ? 'Seña' : 'Pago total';

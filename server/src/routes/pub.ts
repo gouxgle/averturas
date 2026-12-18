@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 import { nombreItem } from '../lib/nombreItem.js';
 import { unlink } from 'node:fs/promises';
@@ -354,6 +355,11 @@ pub.post('/presupuesto/:token/pagar', async (c) => {
 // El MONTO lo fija el servidor (opcionesDePago); lo que mande el navegador se ignora. Queda `informado` hasta que un
 // administrador lo verifique (etapa 3): informado NO cuenta como cobrado. Límite propio: 10 envíos por hora por IP.
 pub.use('/presupuesto/:token/transferencia', rateLimit(10, 60 * 60_000, 'pub-transferencia'));
+// Tope propio (el global de la API es 60 MB por los videos de servicios): comprobante de 10 MB + campos del form.
+pub.use('/presupuesto/:token/transferencia', bodyLimit({
+  maxSize: COMPROBANTE_MAX_BYTES + 256 * 1024,
+  onError: (c) => c.json({ error: 'El archivo supera los 10 MB' }, 413),
+}));
 pub.post('/presupuesto/:token/transferencia', async (c) => {
   const { token } = c.req.param();
   const rev = await buscarRevision(token);
@@ -390,7 +396,7 @@ pub.post('/presupuesto/:token/transferencia', async (c) => {
       await client.query('ROLLBACK');
       return c.json({ error: tipo === 'sena' ? 'La seña ya está cubierta: podés pagar el saldo' : 'No hay saldo disponible para pagar' }, 409);
     }
-    const { rows: [repetido] } = await client.query(`SELECT id FROM pagos_online WHERE comprobante_hash = $1 LIMIT 1`, [hash]);
+    const { rows: [repetido] } = await client.query(`SELECT id FROM pagos_online WHERE comprobante_hash = $1 AND estado IN ('informado', 'aprobado') LIMIT 1`, [hash]);
     if (repetido) { await client.query('ROLLBACK'); return c.json({ error: 'Este comprobante ya fue enviado antes' }, 409); }
 
     const guardado = await guardarComprobante(buffer, archivo.name);

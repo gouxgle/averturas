@@ -177,6 +177,31 @@ describe.skipIf(!process.env.DATABASE_URL)('pagos online: verificación de trans
       expect(await saldoDe(op.id)).toBe(0);
     });
 
+    it('con descuento, el excedente se mide por el valor de lista que cancela el pago, no por lo transferido', async () => {
+      const op = await nuevaOp();
+      const { rows: [alt] } = await db.query(
+        `INSERT INTO operacion_formas_pago (operacion_id, nombre, descuento_pct, orden) VALUES ($1,'Transferencia',10,1) RETURNING id`, [op.id]);
+      // lista 240.000 (productos 200.000 + instalación 40.000), 10 % sobre productos: se transfieren 220.000
+      await db.query(`UPDATE operaciones SET precio_total = 240000 WHERE id = $1`, [op.id]);
+      await db.query(`UPDATE operacion_items SET precio_unitario = 100000, precio_instalacion = 20000 WHERE operacion_id = $1`, [op.id]);
+      expect(await saldoDe(op.id)).toBe(240000);
+      const id = await informado(op.id, { tipo: 'total', monto: 220000, monto_lista: 240000, descuento_pct: 10, alt: alt.id });
+      // otro recibo de 10.000 antes de confirmar: el saldo queda en 230.000
+      await db.query(`INSERT INTO recibos (numero, fecha, cliente_id, operacion_id, monto_total, forma_pago, estado)
+        VALUES ('REC-ZZ-' || substr(gen_random_uuid()::text, 1, 6), CURRENT_DATE, $1, $2, 10000, 'Efectivo', 'emitido')`, [cli, op.id]);
+      expect(await saldoDe(op.id)).toBe(230000);
+      // 220.000 < 230.000, pero cancela 240.000 de lista: excede
+      const r1 = await admin.request(`/pagos-online/${id}/confirmar`, json({}));
+      expect(r1.status).toBe(409);
+      expect(await r1.json()).toMatchObject({ codigo: 'excede_saldo', saldo: 230000 });
+      expect((await pagoDe(id)).estado).toBe('informado');
+      const r2 = await admin.request(`/pagos-online/${id}/confirmar`, json({ aceptar_excedente: true }));
+      expect(r2.status).toBe(200);
+      expect((await r2.json() as { excedente: number }).excedente).toBe(10000);
+      const { rows: tareas } = await db.query(`SELECT 1 FROM tareas WHERE ambito = 'interna' AND descripcion LIKE $1 AND completada = false`, [`%Pago por transferencia de ${op.numero} excede el saldo%`]);
+      expect(tareas).toHaveLength(1);
+    });
+
     it('sin teléfono el pago se confirma igual y avisa sin_telefono', async () => {
       const op = await nuevaOp(cliSinTel);
       const id = await informado(op.id);
