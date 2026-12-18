@@ -12,6 +12,8 @@ Flujo: presupuesto → aprobación → recibo de pago → remito de entrega.
   `docs/catalogo-web.md` (contrato de datos para el sitio web público).
 - **Pagos con Mercado Pago** (proformas aprobadas online): estado, decisiones, contrato y puesta en marcha en
   `docs/mercadopago.md`. Apagado hasta tener credenciales (`MP_ACCESS_TOKEN`, `MP_WEBHOOK_SECRET`) y activarlo en Configuración.
+- **Portal de pago del cliente** (MP + transferencia con comprobante verificada por un operador): diseño y etapas en
+  `docs/pagos-digitales.md` (propuesta 2026-12-18, esperando decisiones del usuario).
 
 ## Pendientes y estado al 2026-09-23 (leer al empezar una sesión)
 
