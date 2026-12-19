@@ -13,7 +13,9 @@ Flujo: presupuesto → aprobación → recibo de pago → remito de entrega.
 - **Pagos con Mercado Pago** (proformas aprobadas online): estado, decisiones, contrato y puesta en marcha en
   `docs/mercadopago.md`. Apagado hasta tener credenciales (`MP_ACCESS_TOKEN`, `MP_WEBHOOK_SECRET`) y activarlo en Configuración.
 - **Portal de pago del cliente** (MP + transferencia con comprobante verificada por un operador): diseño y etapas en
-  `docs/pagos-digitales.md` (2026-12-18: etapa 1 hecha, base de datos + config `/api/cobros-online/config` + `lib/portalPago.ts`; etapa 3 = verificación del admin, ver abajo; faltan puesta en marcha y la etapa 2 del portal si no está integrada).
+  `docs/pagos-digitales.md` (2026-12-19: etapas 1-4 hechas y en test — config `/api/cobros-online/config` + `lib/portalPago.ts`; portal
+  público `?pagar=1` (`PortalPago.tsx`, `POST /pub/presupuesto/:token/transferencia`, bodyLimit 10 MB, comprobantes privados en `lib/archivosPrivados.ts`,
+  hash repetido ignora los rechazados); verificación del admin, ver abajo. Falta prod y que el admin cargue los datos bancarios).
 - **Verificación de transferencias (etapa 3, `routes/pagosOnline.ts` en `/api/pagos-online`, `lib/verificacionPagos.ts`)**: `GET /a-verificar[?historial=1]`
   (informados + monto esperado recalculado + alerta de hash repetido), `GET /:id/comprobante/:n` (archivo privado, solo con sesión, `Cache-Control: private, no-store`;
   rutas validadas con `rutaPrivadaAbsoluta`, sin path traversal), `POST /:id/confirmar` y `/rechazar` (**SOLO ADMIN**, regla en `roles.ts`),
