@@ -57,7 +57,9 @@ Flujo: presupuesto → aprobación → recibo de pago → remito de entrega.
   **Firewall** nft propio (`/etc/nftables.d/firewall.nft`, servicio `firewall-vps`, tabla `inet firewall_vps`, no toca Docker): entra
   solo 80/443/5912 + loopback + redes Docker. Un puerto nuevo hacia afuera hay que abrirlo ahí. Postfix solo en loopback.
   nginx: `X-Forwarded-For $remote_addr` (reemplaza, no agrega: la IP del rate limit no se falsea), HSTS en prod y test, y
-  **test pide usuario y clave** (`/etc/nginx/.htpasswd-test`; credencial del usuario en `~/.config/aberturas-test-acceso.txt` de la PC).
+  **test pide usuario y clave** (`/etc/nginx/.htpasswd-test`; credencial del usuario en `~/.config/aberturas-test-acceso.txt` de la PC). Desde 2026-12-19, tras una clave correcta nginx deja la cookie
+  `acceso_test` (1 año, HttpOnly) y no la vuelve a pedir en ese navegador (maps en `/etc/nginx/conf.d/test-aberturas-acceso.conf`; cambiar el
+  secreto ahí invalida todos los navegadores).
 - Reverse proxy: nginx del sistema del VPS de prod, `systemctl reload nginx`. Test =
   `/etc/nginx/sites-enabled/test-aberturas.conf` (60M, certbot); prod = `aberturas.conf`.
   Ambos con `client_max_body_size` ≥ 20M. Un "Error al subir imagen" genérico tras una subida
