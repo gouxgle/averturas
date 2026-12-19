@@ -922,6 +922,7 @@ commit (y el resumen corto del panel lateral, `HelpDrawer.tsx`, si el tema lo ti
 | Revisión integral de precios | `precios` | `manualPrecios.ts` (+ tema `precios` del HelpDrawer) |
 | Devoluciones y cambios | `devoluciones` | `manualDevoluciones.ts` (+ tema `devoluciones` del HelpDrawer) |
 | Balance anual (Reportes) | `balance` | `manualBalance.ts` (qué cuenta cada número y con qué fecha) |
+| Cobros online (pago de proformas) | `cobros-online` | `manualCobrosOnline.ts` (+ tema `cobros-online` del HelpDrawer, también desde Recibos → Pagos a verificar) |
 
 - `manuales.ts` es el **registro**: slug, título, ícono, `data-section` y a qué pantalla
   lleva el botón "Ir a…". Agregar un manual = un archivo de contenido + una entrada acá;

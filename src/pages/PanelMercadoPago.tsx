@@ -13,9 +13,9 @@ interface MpConfig {
   credenciales: { configuradas: boolean; modo: 'prueba' | 'produccion' | null; webhook_secret: boolean };
 }
 
-const inputCls = 'w-full px-3 py-2 border border-gray-300 rounded-lg text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-sky-400 bg-white';
+export const inputCls = 'w-full px-3 py-2 border border-gray-300 rounded-lg text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-sky-400 bg-white';
 
-function Switch({ checked, onChange, disabled, label, desc }: {
+export function Switch({ checked, onChange, disabled, label, desc }: {
   checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; label: string; desc?: string;
 }) {
   return (

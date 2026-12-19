@@ -1,6 +1,7 @@
-import { FileText, MapPin, Zap, ShoppingCart, Scale, Undo2, HeartHandshake, BarChart3, type LucideIcon } from 'lucide-react';
+import { FileText, MapPin, Zap, ShoppingCart, Scale, Undo2, HeartHandshake, BarChart3, Landmark, type LucideIcon } from 'lucide-react';
 import type { SeccionManual } from './tipos';
 import { MANUAL_PRESUPUESTOS } from './manualPresupuestos';
+import { MANUAL_COBROS_ONLINE } from './manualCobrosOnline';
 import { MANUAL_VISITAS } from './manualVisitas';
 import { MANUAL_VENTA_RAPIDA } from './manualVentaRapida';
 import { MANUAL_COMPRAS } from './manualCompras';
@@ -37,6 +38,16 @@ export const MANUALES: Manual[] = [
     ruta: '/presupuestos',
     rutaLabel: 'Ir a Presupuestos',
     secciones: MANUAL_PRESUPUESTOS,
+  },
+  {
+    slug: 'cobros-online',
+    titulo: 'Cobros online (pago de proformas)',
+    sub: 'Que el cliente pague solo por transferencia o Mercado Pago, y cómo verificar y confirmar esos pagos',
+    icono: Landmark,
+    seccion: 'recibos',
+    ruta: '/recibos?tab=verificar',
+    rutaLabel: 'Ir a Pagos a verificar',
+    secciones: MANUAL_COBROS_ONLINE,
   },
   {
     slug: 'visitas',

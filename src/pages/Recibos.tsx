@@ -711,7 +711,7 @@ export function Recibos() {
           <button onClick={cargar} className="p-2 hover:bg-white/70 rounded-xl text-gray-600">
             <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
           </button>
-          <HelpButton topic="recibos" />
+          <HelpButton topic={vista === 'verificar' ? 'cobros-online' : 'recibos'} />
           <button onClick={() => navigate('/recibos/nuevo')}
             className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-semibold">
             <Plus size={14} /> Nuevo recibo

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { SlidersHorizontal, Users, Building2, Palette, Plus, Pencil, Check, X, Layers, Settings2, ToggleLeft, ToggleRight, Save, Eye, EyeOff, MessageSquare, MapPin, Trash2, GripVertical, DatabaseBackup, CheckCircle2, XCircle, AlertTriangle, HardDrive, Clock, Wrench, FolderTree, ChevronRight, Boxes, CreditCard, Tag, Square, ReceiptText, ShieldCheck } from 'lucide-react';
+import { SlidersHorizontal, Users, Building2, Palette, Plus, Pencil, Check, X, Layers, Settings2, ToggleLeft, ToggleRight, Save, Eye, EyeOff, MessageSquare, MapPin, Trash2, GripVertical, DatabaseBackup, CheckCircle2, XCircle, AlertTriangle, HardDrive, Clock, Wrench, FolderTree, ChevronRight, Boxes, CreditCard, Landmark, Tag, Square, ReceiptText, ShieldCheck } from 'lucide-react';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
@@ -9,6 +9,7 @@ import { SectionHero } from '@/components/SectionHero';
 import { PanelSeguridad } from '@/pages/PanelSeguridad';
 import { PanelFacturacion } from '@/pages/facturacion/PanelFacturacion';
 import { PanelMercadoPago } from '@/pages/PanelMercadoPago';
+import { PanelTransferencia } from '@/pages/PanelTransferencia';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -1873,9 +1874,9 @@ function PanelBackups() {
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 
-type Panel = 'empresa' | 'usuarios' | 'seguridad' | 'localidades' | 'tipos_abertura' | 'sistemas' | 'materiales' | 'lineas' | 'vidrios' | 'colores' | 'servicios' | 'formas_pago' | 'categorias' | 'modelos' | 'mensajes' | 'backups' | 'facturacion' | 'mercadopago' | null;
+type Panel = 'empresa' | 'usuarios' | 'seguridad' | 'localidades' | 'tipos_abertura' | 'sistemas' | 'materiales' | 'lineas' | 'vidrios' | 'colores' | 'servicios' | 'formas_pago' | 'categorias' | 'modelos' | 'mensajes' | 'backups' | 'facturacion' | 'transferencia' | 'mercadopago' | null;
 
-const CATALOG_BTNS: { id: Exclude<Panel, 'empresa' | 'usuarios' | 'seguridad' | 'localidades' | 'facturacion' | 'mercadopago' | null>; label: string; icon: typeof Layers; desc: string }[] = [
+const CATALOG_BTNS: { id: Exclude<Panel, 'empresa' | 'usuarios' | 'seguridad' | 'localidades' | 'facturacion' | 'transferencia' | 'mercadopago' | null>; label: string; icon: typeof Layers; desc: string }[] = [
   { id: 'categorias',     label: 'Categorías',          icon: FolderTree, desc: 'Árbol de navegación del catálogo (los niveles los definís vos)' },
   { id: 'tipos_abertura', label: 'Tipos de abertura', icon: Layers,    desc: 'Ventana, puerta, celosía...' },
   { id: 'sistemas',       label: 'Sistemas',           icon: Settings2, desc: 'Sistema técnico: perfiles y método de construcción (Herrero, Módena, A30...)' },
@@ -2008,6 +2009,11 @@ export function Configuracion() {
         <div>
           <h2 className="text-xs font-semibold text-gray-600 uppercase tracking-wider mb-3">Cobros online</h2>
           <div className="bg-white rounded-2xl border border-gray-400 shadow-lg overflow-hidden">
+            <AccordionItem id="transferencia" label="Transferencia bancaria" icon={Landmark}
+              desc="Datos de la cuenta y descuento para el pago por transferencia del portal"
+              open={openPanel === 'transferencia'} onToggle={() => togglePanel('transferencia')}>
+              <PanelTransferencia />
+            </AccordionItem>
             <AccordionItem id="mercadopago" label="Mercado Pago" icon={CreditCard}
               desc="Pago online de seña o total desde el link de la proforma"
               open={openPanel === 'mercadopago'} onToggle={() => togglePanel('mercadopago')}>

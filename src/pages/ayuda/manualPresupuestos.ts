@@ -376,6 +376,7 @@ export const MANUAL_PRESUPUESTOS: SeccionManual[] = [
     corto: 'Mercado Pago',
     icono: CreditCard,
     bloques: [
+      { t: 'aviso', tono: 'info', texto: 'El circuito completo de cobro online (configuración, transferencia con comprobante, verificación y reglas de montos) está en el manual **Cobros online**.' },
       { t: 'p', texto: 'Cuando el cliente **aprueba la proforma** desde el link, el sistema le ofrece pagar ahí mismo con Mercado Pago. Lo mismo ve si vuelve a entrar al link más tarde con la proforma ya aprobada.' },
       { t: 'lista', items: [
         '**Señar**: paga el porcentaje de seña que definió el local (por ejemplo 30 %) para reservar el pedido.',

@@ -17,7 +17,7 @@ type HelpSection = {
   tip?: string;
 };
 type HelpTopicData = { label: string; color: string; sections: HelpSection[] };
-export type HelpTopic = 'presupuestos' | 'recibos' | 'remitos' | 'stock' | 'circuito' | 'compras' | 'facturacion' | 'agenda' | 'precios' | 'devoluciones' | 'postventa' | 'vencimientos';
+export type HelpTopic = 'presupuestos' | 'recibos' | 'remitos' | 'stock' | 'circuito' | 'compras' | 'facturacion' | 'agenda' | 'precios' | 'devoluciones' | 'postventa' | 'vencimientos' | 'cobros-online';
 
 /** Temas que además tienen manual completo en Manuales del sistema (`/ayuda/:slug`). */
 const MANUAL_DE_TEMA: Partial<Record<HelpTopic, string>> = {
@@ -26,6 +26,7 @@ const MANUAL_DE_TEMA: Partial<Record<HelpTopic, string>> = {
   precios: 'precios',
   devoluciones: 'devoluciones',
   postventa: 'postventa',
+  'cobros-online': 'cobros-online',
 };
 
 // ── Contenido de ayuda ────────────────────────────────────────────────────────
@@ -470,6 +471,28 @@ const HELP_CONTENT: Record<HelpTopic, HelpTopicData> = {
           { label: 'Vencido', value: 'Aviso rojo "VENCIDO — renovar ya" hasta que se registre la renovación', color: 'text-red-700' },
         ],
         warning: 'Los avisos le llegan solo al administrador. Cada nivel se avisa una vez por vencimiento; queda guardado en el historial.',
+      },
+    ],
+  },
+  'cobros-online': {
+    label: 'Cobros online',
+    color: 'text-sky-700',
+    sections: [
+      {
+        id: 'resumen',
+        emoji: '🏦',
+        title: 'Cobros online',
+        intro: 'El cliente con la proforma aprobada paga solo desde el link ("Pagá tu pedido"): seña o total, por transferencia con comprobante o por Mercado Pago.',
+        steps: [
+          { text: 'Configuración → Cobros online (solo admin): panel "Transferencia bancaria" (banco, titular, CUIT, CBU, alias, descuento general, "Aceptar pagos por transferencia") y panel "Mercado Pago" (% de seña, que vale para ambos medios)' },
+          { text: 'Transferencia: el cliente ve el monto exacto y los datos, transfiere y sube el comprobante (foto o PDF, hasta 10 MB)' },
+          { text: 'Llega el aviso "Transferencia informada": entrá a Recibos → Pagos a verificar' },
+          { text: 'Mirá el comprobante, comprobá la plata en el homebanking y tocá "Confirmar pago" (se crea el recibo y se avisa por WhatsApp) o "Rechazar" con el motivo' },
+          { text: 'Si el comprobante te llegó por WhatsApp: en el presupuesto, "Registrar pago informado". Para cobrar el saldo: "Enviar link de pago"' },
+          { text: 'Mercado Pago (cuando se active) se acredita y genera el recibo solo' },
+        ],
+        warning: 'Una transferencia informada NO cuenta como cobrada hasta que un administrador la confirma. Verificá siempre en el banco. El descuento por transferencia solo aplica al pagar el total, sobre los productos.',
+        tip: 'Solo los administradores confirman o rechazan. Vendedores: registrar pago informado y enviar link de pago.',
       },
     ],
   },
