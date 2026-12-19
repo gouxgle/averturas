@@ -1,6 +1,10 @@
 # Portal de pago para el cliente (Mercado Pago + transferencia con comprobante)
 
-Plan de diseño — 2026-12-18. Estado: **Etapas 1 (base) y 2 (portal del cliente) hechas en local, sin commit** (ver "Etapa 1" y "Etapa 2"); etapas 3-4 pendientes.
+Plan de diseño — 2026-12-18. Estado (2026-12-19): **etapas 1-4 hechas y en TEST** (20085be, 855861f, ce84da0); prueba de punta a punta en pantalla
+OK a 375 y 1366 (informar → confirmar → recibo con descuento y saldo por valor de lista; rechazar → reenviar el mismo
+comprobante). Pendiente: PROD (con OK del usuario) y que el admin cargue los datos bancarios en Configuración → Cobros
+online. Arreglos de la revisión: excedente medido por valor de lista, reenvío de comprobante rechazado, tope 10 MB en la
+subida pública.
 Se apoya en lo ya construido para Mercado Pago (`docs/mercadopago.md`, apagado hasta tener credenciales).
 
 ## Objetivo
